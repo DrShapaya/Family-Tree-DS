@@ -10,6 +10,19 @@
   },
   "supporters": [
     {
+      "id": "f146100c-ed6a-4c09-9df4-2cd26cac0b76",
+      "amountRevision": 0,
+      "donationLinks": [
+        "11f52669-1452-413c-8600-6a492495f133"
+      ],
+      "name": "null",
+      "amount": 111,
+      "currency": "RUB",
+      "color": "#8B7CFF",
+      "showHeart": false,
+      "order": 0
+    },
+    {
       "id": "8c4cdab6-b33b-4451-88b3-6d32dd0c6f20",
       "amountRevision": 0,
       "donationLinks": [],
@@ -18,7 +31,7 @@
       "currency": "RUB",
       "color": "#F3A45F",
       "showHeart": true,
-      "order": 0
+      "order": 1
     },
     {
       "id": "fa7c338c-60f4-3411-b906-ed057419fd51",
@@ -29,7 +42,7 @@
       "currency": "RUB",
       "color": "#8B7CFF",
       "showHeart": false,
-      "order": 1
+      "order": 2
     }
   ]
 }
