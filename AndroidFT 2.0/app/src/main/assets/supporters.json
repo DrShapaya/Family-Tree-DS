@@ -19,7 +19,7 @@
       "amount": 111,
       "currency": "RUB",
       "color": "#7FBA67",
-      "showHeart": false,
+      "showHeart": true,
       "order": 0
     },
     {
