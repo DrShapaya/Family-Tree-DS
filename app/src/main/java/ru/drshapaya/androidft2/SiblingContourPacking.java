@@ -29,14 +29,14 @@ final class SiblingContourPacking {
         boolean changed = false;
         for (FamilyLayoutGraph.ParentFamily family : families) {
             LayoutSnapshot packed = packFamily(state, graph, constraints, current, family);
-            if (packed == null) continue;
+            if (packed == null || !keepsDistinctOriginsTogether(graph, current, packed)) continue;
             current = packed;
             changed = true;
         }
         for (FamilyLayoutGraph.ParentFamily family : families) {
             LayoutSnapshot packed = closeSiblingGaps(
                 state, graph, constraints, current, family, false);
-            if (packed == null) continue;
+            if (packed == null || !keepsDistinctOriginsTogether(graph, current, packed)) continue;
             current = packed;
             changed = true;
         }
@@ -56,10 +56,51 @@ final class SiblingContourPacking {
         boolean changed = false;
         for (FamilyLayoutGraph.ParentFamily family : families) {
             LayoutSnapshot next = closeSiblingGaps(state, graph, constraints, current, family, true);
-            if (next != null) {current = next; changed = true;}
+            if (next == null || !keepsDistinctOriginsTogether(graph, current, next)) continue;
+            current = next;
+            changed = true;
         }
         if (changed) current.applyTo(state);
         return changed;
+    }
+
+    static boolean keepsDistinctOriginsTogether(
+        FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after
+    ) {
+        for (var entry : graph.partnersByPerson.entrySet()) {
+            FamilyLayoutGraph.ParentFamily own = graph.parentFamilyOf(entry.getKey());
+            if (own == null || own.children.size() < 2) continue;
+            for (String otherPartner : entry.getValue()) {
+                FamilyLayoutGraph.ParentFamily other = graph.parentFamilyOf(otherPartner);
+                if (other == null || other.children.size() < 2
+                    || !Collections.disjoint(own.parents, other.parents)) continue;
+                if (originIntrusions(after, own, other, otherPartner)
+                    > originIntrusions(before, own, other, otherPartner)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static int originIntrusions(
+        LayoutSnapshot snapshot, FamilyLayoutGraph.ParentFamily own,
+        FamilyLayoutGraph.ParentFamily other, String otherPartner
+    ) {
+        float row = snapshot.positionOf(otherPartner).y;
+        float left = Float.POSITIVE_INFINITY;
+        float right = Float.NEGATIVE_INFINITY;
+        for (String id : own.children) {
+            LayoutSnapshot.Position point = snapshot.positionOf(id);
+            if (point.y != row) continue;
+            left = Math.min(left, point.x);
+            right = Math.max(right, point.x);
+        }
+        int count = 0;
+        for (String id : other.children) {
+            if (id.equals(otherPartner)) continue;
+            LayoutSnapshot.Position point = snapshot.positionOf(id);
+            if (point.y == row && point.x > left && point.x < right) count++;
+        }
+        return count;
     }
 
     /**

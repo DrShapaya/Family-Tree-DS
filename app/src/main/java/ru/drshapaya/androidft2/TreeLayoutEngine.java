@@ -59,12 +59,20 @@ final class TreeLayoutEngine {
         void onProgress(int current, int total, String detail);
     }
 
+    enum ArrangeStatus { APPLIED, CANCELLED, INVALID, PIN_CONFLICT }
+
+    record ArrangeResult(ArrangeStatus status, LayoutConstraints.Violation problem) {}
+
     static int normalizeSurfaceWidth(int value) {
         return Math.max(MIN_SURFACE_W, Math.min(MAX_SURFACE_SIZE, value));
     }
 
     static int normalizeSurfaceHeight(int value) {
         return Math.max(MIN_SURFACE_H, Math.min(MAX_SURFACE_SIZE, value));
+    }
+
+    static int normalizeSurfaceStart(int value) {
+        return Math.max(-MAX_SURFACE_SIZE, Math.min(0, value));
     }
 
     static float surfaceWidth(TreeState state) {
@@ -175,6 +183,7 @@ final class TreeLayoutEngine {
             FamilyAnchorProjection.balanceCompetingOrigins(state);
             BranchSlackCompaction.improve(state);
             if (!reportLayoutProgress(progress, totalPeople, .79f, "Сверяем стороны родства")) return false;
+            LayoutSnapshot beforeFinalOrder = LayoutSnapshot.capture(state);
             // Local anchor projection can select a free slot on the wrong side
             // of another family. Resolve inter-generation order jointly, keeping
             // complete sibling runs and the two origins of a couple ordered.
@@ -202,8 +211,15 @@ final class TreeLayoutEngine {
                 TerminalFamilyAlignment.improve(state);
                 TerminalRowSpacing.improve(state);
             }
+            if (!SiblingContourPacking.keepsDistinctOriginsTogether(
+                FamilyLayoutGraph.from(state), beforeFinalOrder, LayoutSnapshot.capture(state))) {
+                beforeFinalOrder.applyTo(state);
+            }
+            HouseholdOrientation.improve(state);
+            FamilyRowAlignment.improve(state);
+            HouseholdOrientation.improve(state);
             placeDisconnectedCardsBelowTree(state);
-            if (!reportLayoutProgress(progress, totalPeople, .93f, "Проверяем пересечения")) return false;
+            if (!reportLayoutProgress(progress, totalPeople, .93f, "Завершаем расстановку")) return false;
         }
         expandWorkspaceToFit(state);
         if (!reportLayoutProgress(progress, totalPeople, .98f, "Фиксируем размеры поля")) return false;
@@ -258,42 +274,187 @@ final class TreeLayoutEngine {
     }
 
     static boolean layoutFresh(TreeState state, RebuildProgress progress) {
-        if (state == null || state.people.isEmpty()) return false;
+        return arrangeFresh(state, progress).status() == ArrangeStatus.APPLIED;
+    }
 
+    static ArrangeResult arrangeFresh(TreeState state, RebuildProgress progress) {
+        if (state == null || state.people.isEmpty()) return new ArrangeResult(ArrangeStatus.INVALID, null);
+        ArrangeResult cancelled = new ArrangeResult(ArrangeStatus.CANCELLED, null);
         int totalPeople = state.people.size();
         if (!reportRebuildProgress(progress, 0, totalPeople, "Готовим семейный граф")) {
+            return cancelled;
+        }
+
+        LayoutSnapshot before = LayoutSnapshot.capture(state);
+        String previousRoot = state.rootId;
+        int previousWidth = state.workspaceWidth;
+        int previousHeight = state.workspaceHeight;
+        Map<String, LayoutSnapshot.Position> pins = new LinkedHashMap<>();
+        for (Person person : state.people.values()) {
+            if (!person.pinned) continue;
+            LayoutSnapshot.Position position = before.positionOf(person.id);
+            if (!position.isFinite()) {
+                return new ArrangeResult(ArrangeStatus.PIN_CONFLICT, new LayoutConstraints.Violation(
+                    "invalid-position", person.id, "", "Некорректная координата закрепления"));
+            }
+            pins.put(person.id, position);
+        }
+
+        boolean applied = false;
+        try {
+            // Find the structural order without importing any previous geometry.
+            // Fit each component around all its pins before committing coordinates.
+            int prepared = 0;
+            for (Person person : state.people.values()) {
+                person.pinned = false;
+                person.x = Float.NaN;
+                person.y = Float.NaN;
+                prepared++;
+                if ((prepared & 15) == 0 && !reportLayoutProgress(progress, totalPeople,
+                    .02f + .08f * prepared / totalPeople, "Подготавливаем карточки")) return cancelled;
+            }
+            state.workspaceLeft = 0;
+            state.workspaceTop = 0;
+            state.workspaceWidth = (int) SURFACE_W;
+            state.workspaceHeight = (int) SURFACE_H;
+            if (!reportLayoutProgress(progress, totalPeople, .11f, "Распределяем поколения")
+                || !layoutComplete(state, true, progress, totalPeople)) return cancelled;
+
+            FamilyLayoutGraph graph = FamilyLayoutGraph.from(state);
+            if (pins.isEmpty()) {
+                if (!tryPlaceSecondaryPartners(state, graph, progress, totalPeople)) return cancelled;
+                // Late row moves can put a card left of the original margin.
+                translateTreeInsideLeftBoundary(state);
+            } else {
+                if (!reportLayoutProgress(progress, totalPeople, .98f, "Учитываем закрепления")) return cancelled;
+                LayoutSnapshot ordered = LayoutSnapshot.capture(state);
+                LayoutConstraints.Violation conflict = PinnedTreePlacement.fit(state, graph, pins);
+                if (conflict != null) return new ArrangeResult(ArrangeStatus.PIN_CONFLICT, conflict);
+                for (String id : pins.keySet()) state.people.get(id).pinned = true;
+                placeDisconnectedCardsBelowTree(state);
+                expandWorkspaceStartToFit(state);
+                if (!SiblingContourPacking.keepsDistinctOriginsTogether(graph, ordered, LayoutSnapshot.capture(state))) {
+                    return new ArrangeResult(ArrangeStatus.PIN_CONFLICT, null);
+                }
+            }
+            expandWorkspaceToFit(state);
+            if (!reportLayoutProgress(progress, totalPeople, .99f, "Проверяем пересечения")) return cancelled;
+            for (LayoutConstraints.Violation violation : new LayoutConstraints().validate(
+                graph, LayoutSnapshot.capture(state)).violations) {
+                // Older files may contain off-grid pins. A component translated
+                // to one keeps its original spacing and the exact stored pin.
+                if (!pins.isEmpty() && "off-grid".equals(violation.code)) continue;
+                return new ArrangeResult(pins.isEmpty() ? ArrangeStatus.INVALID : ArrangeStatus.PIN_CONFLICT,
+                    violation);
+            }
+            applied = reportRebuildProgress(progress, totalPeople, totalPeople, "Готово");
+            return applied ? new ArrangeResult(ArrangeStatus.APPLIED, null) : cancelled;
+        } finally {
+            for (String id : pins.keySet()) state.people.get(id).pinned = true;
+            if (!applied) {
+                before.applyTo(state);
+                state.rootId = previousRoot;
+                state.workspaceLeft = before.workspaceLeft;
+                state.workspaceTop = before.workspaceTop;
+                state.workspaceWidth = previousWidth;
+                state.workspaceHeight = previousHeight;
+            }
+        }
+    }
+
+    private record SecondaryPartner(String sharedId, String coParentId) {}
+
+    private static boolean tryPlaceSecondaryPartners(
+        TreeState state, FamilyLayoutGraph graph, RebuildProgress progress, int totalPeople
+    ) {
+        Map<String, SecondaryPartner> secondaryPartners = new LinkedHashMap<>();
+        for (String id : graph.people.keySet()) {
+            Set<String> partners = graph.partnersByPerson.getOrDefault(id, Collections.emptySet());
+            if (partners.size() != 1 || id.equals(graph.rootId)
+                || graph.parentsByChild.containsKey(id) || graph.childrenByParent.containsKey(id)
+                || graph.hasIndependentSibling(id)) continue;
+            String shared = partners.iterator().next();
+            Set<String> children = graph.childrenByParent.get(shared);
+            if (children == null || graph.partnerUnitsOf(shared).size() != 2) continue;
+            Set<String> household = graph.partnerHousehold(partners);
+            if (household.size() != 3) continue;
+            for (String other : household) {
+                if (other.equals(id) || other.equals(shared)) continue;
+                if (!Collections.disjoint(children,
+                        graph.childrenByParent.getOrDefault(other, Collections.emptySet()))) {
+                    secondaryPartners.put(id, new SecondaryPartner(shared, other));
+                }
+            }
+        }
+        if (secondaryPartners.isEmpty()) return true;
+
+        LayoutSnapshot current = LayoutSnapshot.capture(state);
+        FamilyBandRepair.Quality old = FamilyBandRepair.quality(graph, current);
+        if (old.tears == 0) return true;
+        if (!reportLayoutProgress(progress, totalPeople, .98f, "Уточняем расположение партнёров")) {
             return false;
         }
 
-        // A full arrange must be independent of the imported/saved geometry.
-        // Invalidating unpinned coordinates forces layout(...) onto its
-        // structural ordering path instead of the saved-order preservation path.
-        int prepared=0;
-        for (Person person : state.people.values()) {
-            if (person == null || person.pinned) continue;
+        // A partner with no other relatives need not determine the width and
+        // ordering of the ancestral branches. Lay those out before reserving
+        // one card slot on the other side of their shared partner.
+        TreeState core = TreeStateCopier.copy(state);
+        core.people.keySet().removeAll(secondaryPartners.keySet());
+        core.links.removeIf(link -> secondaryPartners.containsKey(link.from)
+            || secondaryPartners.containsKey(link.to));
+        core.workspaceWidth = (int) SURFACE_W;
+        core.workspaceHeight = (int) SURFACE_H;
+        for (Person person : core.people.values()) {
             person.x = Float.NaN;
             person.y = Float.NaN;
-            prepared++;
-            if ((prepared & 15) == 0 && !reportLayoutProgress(
-                progress,
-                totalPeople,
-                .02f + .08f * prepared / Math.max(1f, totalPeople),
-                "Подготавливаем карточки")) return false;
         }
-        if (!reportLayoutProgress(progress, totalPeople, .10f, "Подготавливаем карточки")) return false;
-        // Do not inherit a workspace enlarged by an earlier bad arrangement.
-        // applyPositions(...) will expand the canonical field when necessary.
-        state.workspaceWidth = (int) SURFACE_W;
-        state.workspaceHeight = (int) SURFACE_H;
+        RebuildProgress cancellation = progress == null ? null : new RebuildProgress() {
+            @Override public boolean isCancelled() { return progress.isCancelled(); }
+            @Override public void onProgress(int currentCount, int total, String detail) { }
+        };
+        if (!layoutComplete(core, true, cancellation, core.people.size())) return false;
 
-        if (!reportLayoutProgress(
-            progress,
-            totalPeople,
-            .11f,
-            "Распределяем поколения")) return false;
+        for (Map.Entry<String, SecondaryPartner> entry : secondaryPartners.entrySet()) {
+            Person shared = core.people.get(entry.getValue().sharedId());
+            Person other = core.people.get(entry.getValue().coParentId());
+            if (shared.y != other.y || shared.x == other.x) return true;
+            Person secondary = TreeStateCopier.copyPerson(state.people.get(entry.getKey()));
+            insertSecondaryPartner(core, secondary, shared, shared.x > other.x ? 1 : -1);
+        }
+        translateTreeInsideLeftBoundary(core);
+        LayoutSnapshot candidate = LayoutSnapshot.capture(core);
+        if (!new LayoutConstraints().validate(graph, candidate).isValid()
+            || !SiblingContourPacking.keepsDistinctOriginsTogether(graph, current, candidate)) return true;
+        FamilyBandRepair.Quality next = FamilyBandRepair.quality(graph, candidate);
+        // Count a foreign card inside a family band by its full width when
+        // trading fewer intrusions against a longer parent-to-child span.
+        if (next.tears >= old.tears || next.terminalTears > old.terminalTears
+            || next.unionSlack > old.unionSlack
+            || next.cost() - old.cost() >= (old.tears - next.tears) * (CARD_W - GRID)) return true;
+        candidate.applyTo(state);
+        return true;
+    }
 
-        if (!layoutComplete(state, true, progress, totalPeople)) return false;
-        return reportRebuildProgress(progress, totalPeople, totalPeople, "Готово");
+    private static void insertSecondaryPartner(
+        TreeState core, Person secondary, Person shared, int direction
+    ) {
+        float step = direction * (CARD_W + GRID);
+        secondary.x = shared.x + step;
+        secondary.y = shared.y;
+        List<Person> neighbors = new ArrayList<>();
+        for (Person person : core.people.values()) {
+            if (person.y == shared.y && direction * (person.x - shared.x) > 0) {
+                neighbors.add(person);
+            }
+        }
+        neighbors.sort(Comparator.comparingDouble(person -> direction * person.x));
+        float next = secondary.x + step;
+        for (Person neighbor : neighbors) {
+            if (direction * (neighbor.x - next) >= 0) break;
+            neighbor.x = next;
+            next += step;
+        }
+        core.people.put(secondary.id, secondary);
     }
 
     /** Rebuilds a tree from its relationships, preserving an already valid plan. */
@@ -2960,6 +3121,22 @@ final class TreeLayoutEngine {
         state.workspaceHeight = normalizeSurfaceHeight((int) Math.ceil(requiredBottom));
     }
 
+    static void expandWorkspaceStartToFit(TreeState state) {
+        float left = 0f;
+        float top = 0f;
+        for (Person person : state.people.values()) {
+            if (!isValidPosition(person)) continue;
+            left = Math.min(left, person.x);
+            top = Math.min(top, person.y);
+        }
+        if (left < state.workspaceLeft) {
+            state.workspaceLeft = normalizeSurfaceStart((int) Math.floor(left - MARGIN_X));
+        }
+        if (top < state.workspaceTop) {
+            state.workspaceTop = normalizeSurfaceStart((int) Math.floor(top - MARGIN_Y));
+        }
+    }
+
     private static void layout(TreeState state, Set<String> addedIds) {
         layout(state, addedIds, null, 0);
     }
@@ -5544,9 +5721,9 @@ final class TreeLayoutEngine {
                 if (person == null || person.pinned) continue;
                 person.x = clampSnap(
                     left + i * (CARD_W + PARTNER_GAP),
-                    0f,
+                    state.workspaceLeft,
                     surfaceWidth(state) - CARD_W);
-                person.y = clampSnap(top, 0f, surfaceHeight(state) - CARD_H);
+                person.y = clampSnap(top, state.workspaceTop, surfaceHeight(state) - CARD_H);
             }
         }
     }
@@ -5557,7 +5734,7 @@ final class TreeLayoutEngine {
         int maxLevel,
         Float savedFirstRow
     ) {
-        float first = savedFirstRow == null ? MARGIN_Y : Math.max(0f, savedFirstRow);
+        float first = savedFirstRow == null ? MARGIN_Y : Math.max(state.workspaceTop, savedFirstRow);
         List<Float> guideRows = new ArrayList<>();
         for (Guide guide : state.guides) {
             if ("h".equals(guide.axis) && Float.isFinite(guide.position)) {
@@ -5566,7 +5743,7 @@ final class TreeLayoutEngine {
         }
         if (savedFirstRow == null && !guideRows.isEmpty()) {
             guideRows.sort(Float::compareTo);
-            first = snap(guideRows.get(0));
+            first = Math.max(state.workspaceTop, snap(guideRows.get(0)));
         }
         for (Unit unit : graph.units) {
             boolean found = false;
@@ -6051,8 +6228,8 @@ final class TreeLayoutEngine {
 
     private static Point snapPoint(TreeState state, Point point) {
         return new Point(
-            clampSnap(point.x, 0f, surfaceWidth(state) - CARD_W),
-            clampSnap(point.y, 0f, surfaceHeight(state) - CARD_H));
+            clampSnap(point.x, state.workspaceLeft, surfaceWidth(state) - CARD_W),
+            clampSnap(point.y, state.workspaceTop, surfaceHeight(state) - CARD_H));
     }
 
     private static float clampSnap(float value, float min, float max) {

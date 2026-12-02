@@ -8,15 +8,21 @@ import java.util.Map;
 /** Immutable coordinate state used while comparing solver candidates. */
 final class LayoutSnapshot {
     final Map<String, Position> positions;
+    final int workspaceLeft;
+    final int workspaceTop;
     final float workspaceWidth;
     final float workspaceHeight;
 
     private LayoutSnapshot(
         Map<String, Position> positions,
+        int workspaceLeft,
+        int workspaceTop,
         float workspaceWidth,
         float workspaceHeight
     ) {
         this.positions = Collections.unmodifiableMap(positions);
+        this.workspaceLeft = workspaceLeft;
+        this.workspaceTop = workspaceTop;
         this.workspaceWidth = workspaceWidth;
         this.workspaceHeight = workspaceHeight;
     }
@@ -30,6 +36,8 @@ final class LayoutSnapshot {
         }
         return new LayoutSnapshot(
             positions,
+            state == null ? 0 : state.workspaceLeft,
+            state == null ? 0 : state.workspaceTop,
             TreeLayoutEngine.surfaceWidth(state),
             TreeLayoutEngine.surfaceHeight(state));
     }
@@ -46,7 +54,16 @@ final class LayoutSnapshot {
                 if (current != null) result.put(id, new Position(current.x + dx, current.y + dy));
             }
         }
-        return new LayoutSnapshot(result, workspaceWidth, workspaceHeight);
+        return new LayoutSnapshot(result, workspaceLeft, workspaceTop, workspaceWidth, workspaceHeight);
+    }
+
+    LayoutSnapshot withHorizontalPositions(Map<String, Float> xById) {
+        Map<String, Position> result = new LinkedHashMap<>(positions);
+        for (Map.Entry<String, Float> entry : xById.entrySet()) {
+            Position previous = result.get(entry.getKey());
+            result.put(entry.getKey(), new Position(entry.getValue(), previous.y));
+        }
+        return new LayoutSnapshot(result, workspaceLeft, workspaceTop, workspaceWidth, workspaceHeight);
     }
 
     void applyTo(TreeState state) {

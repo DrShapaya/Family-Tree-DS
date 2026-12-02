@@ -114,7 +114,8 @@ public final class LineageBandReflowTest {
     @Test public void centersParentsAfterExchangingForeignChildlessHousehold() {
         TreeState state = new TreeState();
         pair(state, "grand", "grandMate", 0, 400);
-        pair(state, "parents", "mate", 800, 880);
+        person(state, "parents", 800, 880);
+        person(state, "mate", 1120, 880);
         pair(state, "leaf", "leafMate", 1600, 880);
         person(state, "child", 2400, 1360);
         child(state, "grand", "grandMate", "leaf");
@@ -126,6 +127,7 @@ public final class LineageBandReflowTest {
 
         valid(state);
         assertTrue(state.people.get("leafMate").x < state.people.get("parents").x);
+        assertEquals(320f, state.people.get("mate").x - state.people.get("parents").x, .5f);
         assertEquals(state.people.get("child").x + 140f, center(state, "parents", "mate"), 20f);
     }
 

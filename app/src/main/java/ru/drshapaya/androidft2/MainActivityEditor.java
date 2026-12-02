@@ -44,6 +44,8 @@ final class MainActivityEditor {
     private EditText currentMemoryTitleInput;
     private EditText currentMemoryTextInput;
     private LinearLayout currentMemoryDraftHost;
+    private LinearLayout currentMemoryComposer;
+    private boolean memoryComposerOpened;
     private final List<MemoryAttachment> currentMemoryDraftAttachments = new java.util.ArrayList<>();
 
     MainActivityEditor(MainActivity activity) {
@@ -69,6 +71,7 @@ final class MainActivityEditor {
         }
         if (currentPersonDialog != null && currentPersonDialog.isShowing()) currentPersonDialog.dismiss();
         currentMemoryDraftAttachments.clear();
+        memoryComposerOpened = false;
         Dialog dialog = new Dialog(activity);
         currentPersonDialog = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -379,13 +382,17 @@ final class MainActivityEditor {
         memoryText.setGravity(Gravity.TOP);
         styleEditorField(memoryText, 0);
         memoryText.setPadding(dp(14), dp(12), dp(14), dp(12));
-        memoryPanel.addView(memoryTitle, formFieldParams());
-        memoryPanel.addView(memoryText, formFieldParams());
+        LinearLayout composer = new LinearLayout(activity);
+        composer.setOrientation(LinearLayout.VERTICAL);
+        currentMemoryComposer = composer;
+        composer.setVisibility(person.memories.isEmpty() || activity.editingBlocked() ? View.GONE : View.VISIBLE);
+        composer.addView(memoryTitle, formFieldParams());
+        composer.addView(memoryText, formFieldParams());
         LinearLayout memoryDraftHost = new LinearLayout(activity);
         memoryDraftHost.setOrientation(LinearLayout.VERTICAL);
         memoryDraftHost.setVisibility(View.GONE);
         currentMemoryDraftHost = memoryDraftHost;
-        memoryPanel.addView(memoryDraftHost, new LinearLayout.LayoutParams(-1, -2));
+        composer.addView(memoryDraftHost, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout memoryActions = new LinearLayout(activity);
         memoryActions.setOrientation(LinearLayout.HORIZONTAL);
         Button memoryFile = actionButton("Файл", v -> {
@@ -430,7 +437,8 @@ final class MainActivityEditor {
         LinearLayout.LayoutParams addMemoryParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
         addMemoryParams.setMargins(dp(8), 0, 0, 0);
         memoryActions.addView(addMemory, addMemoryParams);
-        memoryPanel.addView(memoryActions, formFieldParams());
+        composer.addView(memoryActions, formFieldParams());
+        memoryPanel.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         memoryForm.addView(memoryPanel, editorBlockParams());
 
         LinearLayout colorDisclosure = new LinearLayout(activity);
@@ -690,6 +698,7 @@ final class MainActivityEditor {
                 currentMemoryTitleInput = null;
                 currentMemoryTextInput = null;
                 currentMemoryDraftHost = null;
+                currentMemoryComposer = null;
                 currentMemoryDraftAttachments.clear();
             }
         });
@@ -753,6 +762,7 @@ final class MainActivityEditor {
         memory.attachments.addAll(currentMemoryDraftAttachments);
         syncLegacyAttachment(memory);
         person.memories.add(0, memory);
+        memoryComposerOpened = false;
         currentMemoryDraftAttachments.clear();
         renderMemoryDraft();
         saveToast(message);
@@ -1642,6 +1652,8 @@ final class MainActivityEditor {
                 } else if ("born".equals(action)) {
                     focusEditorField(0, pages, tabs, profileScroll, bornYear);
                 } else if ("memory".equals(action)) {
+                    memoryComposerOpened = true;
+                    if (currentMemoryListHost != null) renderMemoryList(currentMemoryListHost, person);
                     focusEditorField(1, pages, tabs, memoryScroll, memoryTitle);
                 } else if ("parents".equals(action)) {
                     activity.state.selectedId = person.id;
@@ -1704,9 +1716,29 @@ final class MainActivityEditor {
 
     private void renderMemoryList(LinearLayout host, Person person) {
         host.removeAllViews();
+        if (currentMemoryComposer != null) currentMemoryComposer.setVisibility(
+            !activity.editingBlocked() && (!person.memories.isEmpty() || memoryComposerOpened) ? View.VISIBLE : View.GONE);
         if (person.memories.isEmpty()) {
-            host.addView(editorMemoryEmpty(
-                "Добавьте фото, документ или семейную историю"), editorBlockParams());
+            if (!activity.editingBlocked() && !memoryComposerOpened) {
+                Button first = actionButton("Добавить первую историю", v -> {
+                    if (!activity.requireEditingEnabled()) return;
+                    memoryComposerOpened = true;
+                    renderMemoryList(host, person);
+                    if (currentMemoryTitleInput != null) {
+                        currentMemoryTitleInput.requestFocus();
+                        android.view.inputmethod.InputMethodManager keyboard =
+                            (android.view.inputmethod.InputMethodManager) activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                        if (keyboard != null) keyboard.showSoftInput(currentMemoryTitleInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                });
+                first.setTextSize(14);
+                first.setTextColor(Color.WHITE);
+                first.setBackground(activity.tealGradientBg(dp(11)));
+                first.setMinHeight(dp(50));
+                host.addView(first, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (!memoryComposerOpened) host.addView(editorText(
+                "Какой случай с этим человеком вам запомнился?", 13, Color.rgb(101, 113, 122), false), editorBlockParams());
             return;
         }
         addMemoryList(host, person);
@@ -2101,6 +2133,8 @@ final class MainActivityEditor {
         if (person == null) return;
         recordUndo("Удалена запись памяти", person.name.isEmpty() ? "Без имени" : person.name);
         person.memories.removeIf(memory -> memoryId.equals(memory.id));
+        if (person.memories.isEmpty()) memoryComposerOpened = currentMemoryTitleInput != null
+            && currentMemoryTextInput != null && hasMemoryDraft(currentMemoryTitleInput, currentMemoryTextInput);
         saveToast("Запись удалена");
         bindState();
         activity.treeView.invalidate();

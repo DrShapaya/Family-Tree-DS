@@ -164,6 +164,51 @@ public final class DarkThemeUiTest extends InstrumentationTestCase {
             captures.getJSONObject(i).getJSONArray("lightSurfaces").length());
     }
 
+    public void testGridSwitchKeepsItsChoiceWhenChangingThemes() throws Exception {
+        onMain(() -> {
+            activity.showPanel("settings");
+            View row = activity.settingsContent.findViewWithTag("settings.gridVisible");
+            assertNotNull(row);
+            android.view.accessibility.AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
+            assertTrue(info.isCheckable());
+            assertTrue(info.isChecked());
+            info.recycle();
+            row.performClick();
+            assertFalse(activity.state.gridVisible);
+        });
+        switchTheme("clean");
+        onMain(() -> {
+            assertFalse(activity.state.gridVisible);
+            activity.showPanel("settings");
+            activity.settingsContent.findViewWithTag("settings.gridVisible").performClick();
+            assertTrue(activity.state.gridVisible);
+        });
+        captureGridSettings("grid-clean-settings");
+        switchTheme("dark");
+        onMain(() -> assertTrue(activity.state.gridVisible));
+        switchTheme("light");
+        onMain(() -> assertTrue(activity.state.gridVisible));
+        captureGridSettings("grid-light-settings");
+        onMain(() -> {
+            activity.showPanel("settings");
+            activity.settingsContent.findViewWithTag("settings.gridVisible").performClick();
+            assertFalse(activity.state.gridVisible);
+        });
+        switchTheme("dark");
+        onMain(() -> assertFalse(activity.state.gridVisible));
+        captureGridSettings("grid-dark-settings");
+    }
+
+    private void captureGridSettings(String name) throws Exception {
+        getInstrumentation().waitForIdleSync();
+        onMain(() -> {
+            View row = activity.settingsContent.findViewWithTag("settings.gridVisible");
+            row.requestRectangleOnScreen(new android.graphics.Rect(0, -activity.dp(100),
+                row.getWidth(), row.getHeight() + activity.dp(80)), true);
+        });
+        capture(name);
+    }
+
     private void switchTheme(String next) {
         android.app.Instrumentation.ActivityMonitor monitor = getInstrumentation().addMonitor(MainActivity.class.getName(), null, false);
         onMain(() -> {

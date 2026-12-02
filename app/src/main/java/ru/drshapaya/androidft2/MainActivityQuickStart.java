@@ -30,7 +30,7 @@ final class MainActivityQuickStart {
 
     void open() {
         if (!activity.requireEditingEnabled()) return;
-        if (activity.state != null && !activity.state.people.isEmpty()) {
+        if (activity.state != null && !activity.state.needsTreeStart()) {
             activity.showStyledConfirmation(
                 R.drawable.ic_menu_sparkles,
                 "Создать новое дерево?",

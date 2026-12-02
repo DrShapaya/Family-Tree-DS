@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <exclude domain="sharedpref" path="androidft-review.xml" />
     <exclude domain="sharedpref" path="androidft-online-secret-values.xml" />
     <exclude domain="sharedpref" path="androidft-online-v1.xml" />
     <exclude domain="file" path="androidft-online-base.json" />

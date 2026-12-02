@@ -67,7 +67,11 @@ final class TreeXmlReader {
         state.lifeStatusAppearance=LifeStatusAppearance.decode(value(root,"life-status-appearance"));
         state.rootId=root.getAttribute("root");
         if(!state.people.containsKey(state.rootId)) state.rootId=state.people.isEmpty()?"":state.people.keySet().iterator().next();
-        state.selectedId=state.rootId;TreeLayoutEngine.ensurePositions(state);TreeStore.refreshColors(state);return state;
+        state.selectedId = state.rootId;
+        TreeLayoutEngine.expandWorkspaceStartToFit(state);
+        TreeLayoutEngine.ensurePositions(state);
+        TreeStore.refreshColors(state);
+        return state;
     }
     private static float coordinate(Element e,String key) throws IOException {
         try { float f=Float.parseFloat(e.getAttribute(key));if(Float.isFinite(f)) return f; } catch(NumberFormatException ignored) {}

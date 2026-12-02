@@ -71,6 +71,7 @@ final class TreeStore {
         if (file.exists() || interruptedWrite) {
             try {
                 TreeState loaded = parse(readAtomicFile(atomicFile));
+                loaded.restoreLegacyStarter();
                 if (interruptedWrite) {
                     recoveryNotice = "Незавершённое сохранение восстановлено автоматически.";
                 }
@@ -84,6 +85,7 @@ final class TreeStore {
         for (StoredVersion version : listVersions()) {
             try {
                 TreeState recovered = loadVersion(version);
+                recovered.restoreLegacyStarter();
                 recoveryNotice = "Текущий файл был повреждён. Загружена последняя сохранённая версия.";
                 writeCurrent(toJson(recovered).toString(2).getBytes(StandardCharsets.UTF_8));
                 return recovered;
@@ -373,6 +375,7 @@ final class TreeStore {
             JSONObject item = new JSONObject();
             item.put("id", person.id);
             item.put("name", person.name);
+            item.put("starterPlaceholder", person.starterPlaceholder);
             item.put("surname", person.surname).put("givenName", person.givenName).put("patronymic", person.patronymic);
             item.put("maidenName", person.maidenName).put("namePartsSet", person.namePartsSet);
             item.put("maidenNameEnabled", person.maidenNameEnabled).put("surnameDisplay", person.surnameDisplay);
@@ -602,6 +605,7 @@ final class TreeStore {
     private static Person parsePerson(String key, JSONObject item, int index) {
         Person person = new Person(item.optString("id", key));
         person.name = safeText(item.optString("name", "Без имени"), 480);
+        person.starterPlaceholder = item.optBoolean("starterPlaceholder", false);
         person.surname = safeText(item.optString("surname", ""), 160);
         person.givenName = safeText(item.optString("givenName", ""), 160);
         person.patronymic = safeText(item.optString("patronymic", ""), 160);
@@ -809,6 +813,8 @@ final class TreeStore {
     private static void parseSettings(JSONObject settings, TreeState state) {
         if (settings == null) return;
         state.theme = normalizeTheme(settings.optString("theme", state.theme));
+        // Keep the previous appearance when opening a file saved before the grid switch.
+        state.gridVisible = settings.optBoolean("gridVisible", !"clean".equals(state.theme));
         state.printScale = Math.max(55, Math.min(130, settings.optInt("printScale", state.printScale)));
         state.uiScale = safeScale((float) settings.optDouble("uiScale", state.uiScale), 0.9f, 1.2f);
         state.fontScale = safeScale((float) settings.optDouble("fontScale", state.fontScale), 0.92f, 1.1f);
@@ -828,6 +834,8 @@ final class TreeStore {
         state.compactCards = settings.optBoolean("compactCards", state.compactCards);
         state.focusTree = settings.optBoolean("focusTree", state.focusTree);
         state.autoArrangeOnAdd = settings.optBoolean("autoArrangeOnAdd", state.autoArrangeOnAdd);
+        state.workspaceLeft = TreeLayoutEngine.normalizeSurfaceStart(settings.optInt("workspaceLeft", 0));
+        state.workspaceTop = TreeLayoutEngine.normalizeSurfaceStart(settings.optInt("workspaceTop", 0));
         state.workspaceWidth = TreeLayoutEngine.normalizeSurfaceWidth(
             settings.optInt("workspaceWidth", state.workspaceWidth));
         state.workspaceHeight = TreeLayoutEngine.normalizeSurfaceHeight(
@@ -841,6 +849,7 @@ final class TreeStore {
     private static JSONObject settingsToJson(TreeState state) throws Exception {
         return new JSONObject()
             .put("theme", normalizeTheme(state.theme))
+            .put("gridVisible", state.gridVisible)
             .put("printScale", Math.max(55, Math.min(130, state.printScale)))
             .put("uiScale", safeScale(state.uiScale, 0.9f, 1.2f))
             .put("fontScale", safeScale(state.fontScale, 0.92f, 1.1f))
@@ -860,6 +869,8 @@ final class TreeStore {
             .put("compactCards", state.compactCards)
             .put("focusTree", state.focusTree)
             .put("autoArrangeOnAdd", state.autoArrangeOnAdd)
+            .put("workspaceLeft", TreeLayoutEngine.normalizeSurfaceStart(state.workspaceLeft))
+            .put("workspaceTop", TreeLayoutEngine.normalizeSurfaceStart(state.workspaceTop))
             .put("workspaceWidth", TreeLayoutEngine.normalizeSurfaceWidth(state.workspaceWidth))
             .put("workspaceHeight", TreeLayoutEngine.normalizeSurfaceHeight(state.workspaceHeight))
             .put("parentLineMode", "orthogonal".equals(state.parentLineMode) ? "orthogonal" : "smart")

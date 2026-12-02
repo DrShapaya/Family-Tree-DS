@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 
 /** Owns the about, supporters and release-notes UI. */
 final class MainActivityAbout {
+    static final String STORE_URL = "https://www.rustore.ru/catalog/app/ru.drshapaya.familytree";
     private static final String SUPPORT_URL =
         "https://www.donationalerts.com/r/drshapaya";
     private static final String SUPPORTERS_URL =
@@ -172,6 +173,11 @@ final class MainActivityAbout {
         LinearLayout.LayoutParams socialsParams = new LinearLayout.LayoutParams(-1, ui.dp(46));
         socialsParams.setMargins(0, 0, 0, ui.dp(6));
         body.addView(socials, socialsParams);
+
+        body.addView(appAction("Поделиться приложением", R.drawable.ic_menu_upload,
+            v -> shareApp()), appActionParams());
+        body.addView(appAction("Оценить в RuStore", R.drawable.ic_rustore,
+            v -> rateApp()), appActionParams());
 
         LinearLayout notesCard = aboutCard();
         String notesTitle = AppLanguage.isEnglish(activity)
@@ -702,6 +708,46 @@ final class MainActivityAbout {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception ignored) {
             messages.accept("Не удалось открыть ссылку");
+        }
+    }
+
+    private Button appAction(String title, int icon, View.OnClickListener action) {
+        Button button = ui.actionButton(title, action);
+        button.setTextSize(13);
+        button.setMinHeight(ui.dp(48));
+        button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        button.setCompoundDrawablePadding(ui.dp(8));
+        ui.tintDrawables(button, AppThemePalette.primary());
+        return button;
+    }
+
+    private LinearLayout.LayoutParams appActionParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = ui.dp(6);
+        return params;
+    }
+
+    static Intent appShareIntent(Context context) {
+        return new Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, AppLanguage.isEnglish(context)
+                ? "Family Tree DS — keep your family history. " + STORE_URL
+                : "Family Tree DS — сохраните историю своей семьи. " + STORE_URL);
+    }
+
+    private void shareApp() {
+        try {
+            activity.startActivity(Intent.createChooser(appShareIntent(activity),
+                AppLanguage.text(activity, "Поделиться приложением")));
+        } catch (android.content.ActivityNotFoundException ignored) {
+            messages.accept("Не удалось открыть ссылку");
+        }
+    }
+
+    private void rateApp() {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(STORE_URL)).setPackage("ru.vk.store"));
+        } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+            openExternalUrl(STORE_URL);
         }
     }
 

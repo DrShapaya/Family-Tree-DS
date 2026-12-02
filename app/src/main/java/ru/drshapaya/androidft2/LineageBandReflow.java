@@ -204,7 +204,7 @@ final class LineageBandReflow {
         boolean changed = false;
         for (float rowY : rows) {
             LayoutSnapshot next = reflowRow(state, graph, constraints, current, rowY);
-            if (next == null) continue;
+            if (next == null || !keepsUnionDistances(graph, current, next)) continue;
             current = next;
             changed = true;
         }
@@ -240,6 +240,21 @@ final class LineageBandReflow {
         return changed;
     }
 
+    private static boolean keepsUnionDistances(
+        FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after
+    ) {
+        for (FamilyLayoutGraph.PartnerUnit unit : graph.partnerUnits) {
+            if (unit.people.size() != 2) continue;
+            var people = unit.people.iterator();
+            String first = people.next();
+            String second = people.next();
+            float oldGap = Math.abs(before.positionOf(first).x - before.positionOf(second).x);
+            float newGap = Math.abs(after.positionOf(first).x - after.positionOf(second).x);
+            if (newGap > Math.max(CARD_W + GRID, oldGap) + .5f) return false;
+        }
+        return true;
+    }
+
     /** Exchange inverted upper households, keeping their children in place. */
     private static LayoutSnapshot alignParentHouseholdOrder(
         TreeState state, FamilyLayoutGraph graph, LayoutConstraints constraints,
@@ -250,14 +265,8 @@ final class LineageBandReflow {
         for (Person person : state.people.values()) {
             if (Math.abs(person.y - rowY) > 0.5f || visited.contains(person.id)) continue;
             Set<String> household = new LinkedHashSet<>();
-            ArrayDeque<String> queue = new ArrayDeque<>();
-            queue.add(person.id);
-            while (!queue.isEmpty()) {
-                String id = queue.removeFirst();
-                if (!household.add(id)) continue;
-                for (String peer : graph.partnersByPerson.getOrDefault(id, Collections.emptySet())) {
-                    if (Math.abs(baseline.positionOf(peer).y - rowY) <= 0.5f) queue.add(peer);
-                }
+            for (String id : graph.partnerHousehold(Collections.singleton(person.id))) {
+                if (Math.abs(baseline.positionOf(id).y - rowY) <= 0.5f) household.add(id);
             }
             visited.addAll(household);
             households.add(household);

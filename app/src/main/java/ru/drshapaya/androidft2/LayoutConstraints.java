@@ -28,13 +28,11 @@ final class LayoutConstraints {
                 violations.add(new Violation("invalid-position", id, "", "Некорректная координата"));
                 continue;
             }
-            if (position.x < 0f || position.y < 0f) {
-                violations.add(new Violation("outside-workspace", id, "", "Отрицательная координата"));
+            if (position.x < snapshot.workspaceLeft || position.y < snapshot.workspaceTop) {
+                violations.add(new Violation(
+                    "outside-workspace", id, "", "Карточка выходит за левую или верхнюю границу"));
             }
-            // The workspace may grow after a layout operation. Only the absolute
-            // supported canvas limit is a hard constraint here; the current saved
-            // dimensions are not, otherwise a candidate that legitimately expands
-            // the canvas would be rejected before expandWorkspaceToFit() runs.
+            // The right and bottom bounds may grow when a candidate is applied.
             if (position.x + TreeLayoutEngine.CARD_W
                     > TreeLayoutEngine.MAX_SURFACE_SIZE + EPSILON
                 || position.y + TreeLayoutEngine.CARD_H

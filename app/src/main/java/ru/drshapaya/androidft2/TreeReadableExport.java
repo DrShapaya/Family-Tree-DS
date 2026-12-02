@@ -1,43 +1,123 @@
 package ru.drshapaya.androidft2;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.Writer;
+import java.util.Collections;
+import java.util.Map;
 
 /** Offline presentation exports; .ftree remains the lossless backup format. */
 final class TreeReadableExport {
     interface Photos { String portrait(Person person) throws Exception; }
+    interface Artwork {
+        void writeTiles(Writer out) throws IOException;
+        default void writeLinkVariants(Writer out) throws IOException {}
+        default int cardPadding() { return 0; }
+        default String card(Person person) throws IOException { return ""; }
+        default Map<String, String> cardDetails(Person person) throws IOException { return Collections.emptyMap(); }
+        default Map<String, String> icons() throws IOException { return Collections.emptyMap(); }
+        default Map<String, String> fonts() throws IOException { return Collections.emptyMap(); }
+    }
 
-    static void html(TreeState state, Writer out, String template, boolean english, Photos photos) throws Exception {
+    static final class HtmlStyles {
+        static final HtmlStyles STANDARD = new HtmlStyles(
+            RewardCatalog.STANDARD, RewardCatalog.STANDARD, RewardCatalog.STANDARD, RewardCatalog.STANDARD);
+        final String canvas, cards, edges, lines;
+
+        HtmlStyles(String canvas, String cards, String edges, String lines) {
+            this.canvas = canvas;
+            this.cards = cards;
+            this.edges = edges;
+            this.lines = lines;
+        }
+    }
+
+    static float cardWidth(TreeState state) {
+        return state.compactCards ? TreeLayoutEngine.GRID * 5 : TreeLayoutEngine.CARD_W;
+    }
+
+    static float cardHeight(TreeState state) {
+        return state.compactCards ? TreeLayoutEngine.GRID * 3 : TreeLayoutEngine.CARD_H;
+    }
+
+    static void html(TreeState state, Writer out, String template, boolean english, HtmlStyles styles, Photos photos,
+                     Artwork artwork) throws Exception {
         String marker = "__TREE_DATA__";
         int split = template.indexOf(marker);
         if (split < 0) throw new IOException("HTML template is missing its data marker");
+        float grid = TreeLayoutEngine.GRID;
+        float width = cardWidth(state);
+        float height = cardHeight(state);
+        JSONObject appearance = new JSONObject().put("theme", state.theme)
+            .put("gridVisible", state.gridVisible)
+            .put("canvas", styles.canvas).put("cards", styles.cards).put("edges", styles.edges).put("lines", styles.lines)
+            .put("width", width).put("height", height).put("grid", grid).put("compact", state.compactCards)
+            .put("fontScale", Float.isFinite(state.fontScale) ? state.fontScale : 1f)
+            .put("hideDetails", state.hideCardDetails).put("generationLines", state.guidesVisible)
+            .put("orthogonal", "orthogonal".equals(state.parentLineMode))
+            .put("centered", !"individual".equals(state.familyLineMode))
+            .put("tileSize", TreeHtmlArtwork.TILE_SIZE)
+            .put("cardPadding", artwork.cardPadding())
+            .put("detailsHeight", TreeHtmlArtwork.DETAILS_HEIGHT)
+            .put("showLifeStatusBadge", state.showLifeStatusBadge);
         out.write(template.substring(0, split));
-        out.write("{\"english\":" + english + ",\"root\":" + json(JSONObject.quote(state.rootId)) + ",\"people\":[");
+        out.write("{\"english\":" + english + ",\"root\":" + json(JSONObject.quote(state.rootId))
+            + ",\"selected\":" + json(JSONObject.quote(state.selectedId))
+            + ",\"appearance\":" + json(appearance.toString())
+            + ",\"icons\":" + json(new JSONObject(artwork.icons()).toString())
+            + ",\"fonts\":" + json(new JSONObject(artwork.fonts()).toString()) + ",\"people\":[");
         int index = 0;
         for (Person p : state.people.values()) {
             if (index > 0) out.write(",");
+            String lifeStatus = PersonLifeStatus.resolve(p);
             JSONObject person = new JSONObject().put("id", p.id).put("name", PersonNames.display(p, state.useMaidenNames))
                 .put("fullName", p.name).put("maidenName", p.maidenName)
                 .put("born", date(p, true)).put("died", date(p, false)).put("place", p.place)
+                .put("gender", p.gender).put("lifeStatus", lifeStatus).put("color", TreeState.colorString(p.color))
                 .put("notes", p.notes).put("photo", safePhoto(photos.portrait(p)))
-                .put("x", Float.isFinite(p.x) ? p.x : (index % 8) * 250)
-                .put("y", Float.isFinite(p.y) ? p.y : (index / 8) * 150);
-            org.json.JSONArray memories = new org.json.JSONArray();
-            for (Memory memory : p.memories) memories.put(new JSONObject().put("title", memory.title).put("text", memory.text));
+                .put("card", artwork.card(p))
+                .put("cardDetails", new JSONObject(artwork.cardDetails(p)))
+                .put("avatarScale", Float.isFinite(p.avatarScale) ? p.avatarScale : 1f)
+                .put("avatarX", Float.isFinite(p.avatarOffsetX) ? p.avatarOffsetX : 0f)
+                .put("avatarY", Float.isFinite(p.avatarOffsetY) ? p.avatarOffsetY : 0f)
+                .put("x", Float.isFinite(p.x) ? p.x : (index % 8) * (width + grid))
+                .put("y", Float.isFinite(p.y) ? p.y : (index / 8) * (height + grid));
+            JSONArray memories = new JSONArray();
+            for (Memory memory : p.memories) {
+                memories.put(new JSONObject().put("title", memory.title).put("text", memory.text).put("date", memory.at));
+            }
             person.put("memories", memories);
             out.write(json(person.toString()));
             index++;
         }
-        out.write("],\"links\":[");
+        LifeStatusAppearance badges = state.lifeStatusAppearance;
+        JSONObject badgeStyles = new JSONObject().put("style", badges.style);
+        for (String status : new String[] {PersonLifeStatus.LIVING, PersonLifeStatus.DECEASED, PersonLifeStatus.UNKNOWN}) {
+            badgeStyles.put(status, new JSONObject().put("icon", badges.icon(status)).put("color", badges.color(status)));
+        }
+        JSONArray guides = new JSONArray();
+        for (Guide guide : state.guides) {
+            if (Float.isFinite(guide.position)) {
+                guides.put(new JSONObject().put("vertical", "v".equals(guide.axis))
+                    .put("position", guide.position).put("color", guide.color).put("label", guide.label));
+            }
+        }
+        out.write("],\"badges\":" + json(badgeStyles.toString()) + ",\"guides\":" + json(guides.toString())
+            + ",\"links\":[");
         boolean first = true;
         for (Relation r : state.links) {
             if (!state.people.containsKey(r.from) || !state.people.containsKey(r.to)) continue;
             if (!first) out.write(",");
             first = false;
-            out.write(json(new JSONObject().put("from", r.from).put("to", r.to).put("type", r.type).toString()));
+            out.write(json(new JSONObject().put("from", r.from).put("to", r.to).put("type", r.type)
+                .put("status", PartnerStatus.normalize(r.status)).toString()));
         }
-        out.write("]}");
+        out.write("],\"tiles\":[");
+        artwork.writeTiles(out);
+        out.write("],\"linkVariants\":{");
+        artwork.writeLinkVariants(out);
+        out.write("}}");
         out.write(template.substring(split + marker.length()));
     }
 

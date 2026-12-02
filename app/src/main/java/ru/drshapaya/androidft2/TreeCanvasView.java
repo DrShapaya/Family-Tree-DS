@@ -143,6 +143,14 @@ final class TreeCanvasView extends View {
     private TreeMediaStore mediaStore;
     private Listener listener;
     private float rightInset;
+    private int startBottomInset;
+
+    void setStartBottomInset(int inset) {
+        int next = Math.max(0, inset);
+        if (startBottomInset == next) return;
+        startBottomInset = next;
+        if (next > 0) post(this::fit);
+    }
     private final Set<Relation> siblingChainConsumed = new HashSet<>();
     private final List<Relation> siblingChainLinks = new ArrayList<>();
     private final Set<Relation> siblingChainSelected = new HashSet<>();
@@ -569,6 +577,94 @@ final class TreeCanvasView extends View {
         }
     }
 
+    private boolean htmlRendering;
+
+    /** Enumerates occupied world tiles using the geometry that will be painted into them. */
+    Set<android.graphics.Point> htmlTileLocations(int size) {
+        Set<android.graphics.Point> tiles = new java.util.LinkedHashSet<>();
+        Set<String> ids = matchingPersonIds();
+        FamilyLineRouter.Plan plan = "centered".equals(familyLineMode)
+            ? familyLinePlan(ids) : FamilyLineRouter.Plan.empty();
+        buildSiblingChains();
+        PathMeasure measure = new PathMeasure();
+        float[] point = new float[2];
+        for (FamilyLineRouter.FamilyRoute route : plan.routes) {
+            familyRoutePath(route);
+            addHtmlPathTiles(tiles, size, lastLinkWorldPath, measure, point);
+        }
+        for (Relation link : state.links) {
+            if (!plan.consumes(link) && !siblingChainConsumed.contains(link)) {
+                addHtmlRelationTiles(tiles, size, link, measure, point);
+            }
+        }
+        for (Relation link : siblingChainLinks) addHtmlRelationTiles(tiles, size, link, measure, point);
+        return tiles;
+    }
+
+    private void addHtmlRelationTiles(Set<android.graphics.Point> tiles, int size, Relation link,
+                                      PathMeasure measure, float[] point) {
+        Person from = state.people.get(link.from), to = state.people.get(link.to);
+        if (from == null || to == null) return;
+        linkPath(link, from, to);
+        addHtmlPathTiles(tiles, size, lastLinkWorldPath, measure, point);
+    }
+
+    private void addHtmlPathTiles(Set<android.graphics.Point> tiles, int size, Path path,
+                                  PathMeasure measure, float[] point) {
+        measure.setPath(path, false);
+        do {
+            float length = measure.getLength();
+            if (length == 0 || !measure.getPosTan(0, point, null)) continue;
+            float x = point[0], y = point[1];
+            int steps = (int) Math.ceil(length / (size / 4f));
+            for (int i = 1; i <= steps; i++) {
+                if (!measure.getPosTan(length * (i / (float) steps), point, null)) break;
+                // Covers the stroke and stylistic decorations between the samples.
+                float pad = 64 + size / 4f;
+                addHtmlTiles(tiles, size, Math.min(x, point[0]) - pad, Math.min(y, point[1]) - pad,
+                    Math.max(x, point[0]) + pad, Math.max(y, point[1]) + pad);
+                x = point[0];
+                y = point[1];
+            }
+        } while (measure.nextContour());
+    }
+
+    private static void addHtmlTiles(Set<android.graphics.Point> tiles, int size,
+                                     float left, float top, float right, float bottom) {
+        int firstX = (int) Math.floor(left / size), lastX = (int) Math.floor(right / size);
+        int firstY = (int) Math.floor(top / size), lastY = (int) Math.floor(bottom / size);
+        for (int y = firstY; y <= lastY; y++) {
+            for (int x = firstX; x <= lastX; x++) tiles.add(new android.graphics.Point(x * size, y * size));
+        }
+    }
+
+    /** Draws either a card or the link layer for the interactive HTML viewer. */
+    void drawHtmlLayer(Canvas canvas, RectF bounds, float pixelsPerWorld, Person card) {
+        float oldScale = scale, oldX = offsetX, oldY = offsetY;
+        exportRendering = true;
+        htmlRendering = true;
+        exportPhotoScale = pixelsPerWorld;
+        fireFrameSeconds = 2.4f;
+        try {
+            scale = 1f;
+            offsetX = -bounds.left;
+            offsetY = -bounds.top;
+            if (card == null) {
+                RectF visible = new RectF(bounds);
+                visible.inset(-80f, -80f);
+                drawLinks(canvas, visible);
+            } else {
+                drawCardAtScale(canvas, card, true);
+            }
+        } finally {
+            scale = oldScale;
+            offsetX = oldX;
+            offsetY = oldY;
+            htmlRendering = false;
+            exportRendering = false;
+        }
+    }
+
     RectF imageExportBounds() {
         RectF bounds = exportBounds();
         bounds.inset(-64f, -64f);
@@ -704,26 +800,35 @@ final class TreeCanvasView extends View {
     void fit() {
         if (state == null || state.people.isEmpty() || getWidth() == 0 || getHeight() == 0) return;
         RectF bounds = treeBounds();
+        float startTop = startBottomInset > 0 ? getResources().getDisplayMetrics().density * 76f : 0f;
+        float availableHeight = getHeight() - startBottomInset - startTop;
         float sx = (getWidth() - rightInset - 80f) / Math.max(cardWidthWorld(), bounds.width());
-        float sy = (getHeight() - 180f) / Math.max(cardHeightWorld(), bounds.height());
+        float sy = (availableHeight - (startBottomInset > 0
+            ? getResources().getDisplayMetrics().density * 24f : 180f)) / Math.max(cardHeightWorld(), bounds.height());
         float target = clamp(Math.min(sx, sy), 0.08f, 2.2f);
+        float targetY = startBottomInset > 0
+            ? getHeight() - startBottomInset - getResources().getDisplayMetrics().density * 12f - bounds.bottom * target
+            : getHeight() / 2f - bounds.centerY() * target;
         animateCamera(target, visibleCenterX() - bounds.centerX() * target,
-            getHeight() / 2f - bounds.centerY() * target);
+            targetY);
     }
 
     void focusWorkspaceCenter() {
         if (getWidth() == 0 || getHeight() == 0) return;
-        animateCamera(scale, getWidth() / 2f - workspaceWidth / 2f * scale,
-            getHeight() / 2f - workspaceHeight / 2f * scale);
+        float left = state == null ? 0f : state.workspaceLeft;
+        float top = state == null ? 0f : state.workspaceTop;
+        animateCamera(scale, getWidth() / 2f - (left + workspaceWidth) / 2f * scale,
+            getHeight() / 2f - (top + workspaceHeight) / 2f * scale);
     }
 
     void focusPerson(String personId) {
         if (state == null || getWidth() == 0 || getHeight() == 0) return;
+        if (startBottomInset > 0 && state.needsTreeStart()) { fit(); return; }
         Person person = state.people.get(personId);
         if (person == null) return;
         float target = clamp(Math.max(scale, 0.95f), 0.08f, 2.2f);
         animateCamera(target, visibleCenterX() - (person.x + cardWidthWorld() / 2f) * target,
-            getHeight() / 2f - (person.y + cardHeightWorld() / 2f) * target);
+            (getHeight() - startBottomInset) / 2f - (person.y + cardHeightWorld() / 2f) * target);
         focusHighlightId = personId;
         focusHighlightUntil = SystemClock.uptimeMillis() + 1800L;
         invalidate();
@@ -824,8 +929,9 @@ final class TreeCanvasView extends View {
         long profileStart=BuildConfig.DEBUG?System.nanoTime():0;
         fireFrameSeconds = exportMode ? 2.4f : (SystemClock.uptimeMillis()-effectClockOrigin) / 1000f;
         canvas.drawColor(canvasBackground());
-        drawCanvasStyle(canvas, width, height);
-        if ((!exportMode || exportGrid) && shouldDrawDefaultGrid()) drawGrid(canvas, width, height);
+        boolean showGrid = exportMode ? exportGrid : state == null || state.gridVisible;
+        drawCanvasStyle(canvas, width, height, showGrid);
+        if (showGrid && shouldDrawDefaultGrid()) drawGrid(canvas, width, height);
         if (state == null) return;
         refreshToday();
         prepareBranchCache();
@@ -859,7 +965,9 @@ final class TreeCanvasView extends View {
         startY += (float) Math.floor((gridClip.top - startY) / grid) * grid;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1f);
-        if ("canvas_background_blueprint".equals(canvasStyle) && !"dark".equals(theme)) {
+        if ("clean".equals(theme) && RewardCatalog.STANDARD.equals(canvasStyle)) {
+            paint.setColor(Color.argb(scale < 0.2f ? 18 : 30, 104, 113, 121));
+        } else if ("canvas_background_blueprint".equals(canvasStyle) && !"dark".equals(theme)) {
             paint.setColor(Color.argb(scale < 0.2f ? 26 : 46, 50, 109, 148));
         } else if ("canvas_background_paper".equals(canvasStyle) && !"dark".equals(theme)) {
             paint.setColor(Color.argb(scale < 0.2f ? 16 : 28, 128, 104, 72));
@@ -897,19 +1005,11 @@ final class TreeCanvasView extends View {
     }
 
     private boolean shouldDrawDefaultGrid() {
-        if ("canvas_background_botanical".equals(canvasStyle)) {
-            return exportRendering && exportGrid;
-        }
-        return !"clean".equals(theme)
-            && !"canvas_background_blueprint".equals(canvasStyle)
+        return !"canvas_background_blueprint".equals(canvasStyle)
             && !"canvas_background_deep_blueprint".equals(canvasStyle);
     }
 
-    private void drawCanvasStyle(Canvas canvas, int width, int height) {
-        // The clean theme keeps workshop backgrounds but never draws a grid.
-        if ("clean".equals(theme) && RewardCatalog.STANDARD.equals(canvasStyle)) return;
-        if ("clean".equals(theme) && ("canvas_background_blueprint".equals(canvasStyle)
-            || "canvas_background_deep_blueprint".equals(canvasStyle))) return;
+    private void drawCanvasStyle(Canvas canvas, int width, int height, boolean showGrid) {
         paint.setPathEffect(null);
         if ("canvas_background_paper".equals(canvasStyle)) {
             drawPaperRelief(canvas, width, height);
@@ -919,7 +1019,7 @@ final class TreeCanvasView extends View {
                 canvas, width, height, scale, offsetX, offsetY, "dark".equals(theme), exportRendering);
             return;
         } else if ("canvas_background_blueprint".equals(canvasStyle)) {
-            drawAnchoredBlueprintGrid(
+            if (showGrid) drawAnchoredBlueprintGrid(
                 canvas,
                 width,
                 height,
@@ -932,7 +1032,7 @@ final class TreeCanvasView extends View {
             paint.setShader(canvasGradient(width,height));
             canvas.drawRect(0f, 0f, width, height, paint);
             paint.setShader(null);
-            drawAnchoredBlueprintGrid(
+            if (showGrid) drawAnchoredBlueprintGrid(
                 canvas,
                 width,
                 height,
@@ -1020,7 +1120,7 @@ final class TreeCanvasView extends View {
         for (int routeIndex=0;routeIndex<routeCandidates.size();routeIndex++) {
             FamilyLineRouter.FamilyRoute route=routeCandidates.get(routeIndex);
             Relation representative = familyPlan.representative(route);
-            if (representative == null || !familyRouteIntersects(route, visible)) continue;
+            if (representative == null || (!htmlRendering && !familyRouteIntersects(route, visible))) continue;
             boolean selected = route.containsRelation(selectedLinkId);
             boolean onPath = pathActive && familyRouteOnPath(route);
             if (RewardCatalog.LINK_STYLE_CARD_COLORS.equals(linkStyle) && !selected && !onPath) {
@@ -1031,7 +1131,7 @@ final class TreeCanvasView extends View {
             drawStyledLink(canvas, path, representative, selected, onPath);
         }
         relationBounds.queryInto(visible.left,visible.top,visible.right,visible.bottom,relationCandidates);
-        buildSiblingChains();
+        if (!htmlRendering) buildSiblingChains();
         for (int linkIndex=0;linkIndex<relationCandidates.size();linkIndex++) {
             Relation link=relationCandidates.get(linkIndex);
             if (familyPlan.consumes(link)) continue;
@@ -2176,7 +2276,7 @@ final class TreeCanvasView extends View {
             textLeft = left + pad + avatar + (compactCards ? 9f : 12f) * scale;
             textMaxWidth = Math.max(1f, width - (textLeft - left) - pad);
 
-            if (!exportMode) {
+            if (!exportMode || htmlRendering) {
                 float menu = (compactCards ? 23f : 28f) * scale;
                 float menuLeft = left + width - 7f * scale - menu;
                 float menuTop = top + 7f * scale;
@@ -2206,43 +2306,67 @@ final class TreeCanvasView extends View {
             textScale);
 
         if (!hideDetails) {
-            textPaint.setFakeBoldText(false);
-            textPaint.setTypeface(uiRegular);
-            textPaint.setColor(cardSecondaryTextColor());
-            // Dates and place are what people read most after the name; one step larger
-            // than before still leaves 15+ world units under the avatar.
-            textPaint.setTextSize((compactCards ? 14f : 16.5f) * textScale);
-            CardMeta meta = cardMeta;
-            String date = meta.date;
-            String place = meta.place;
-            float metaLeft = left + pad;
-            float qualityReserve = !exportMode && (state.showLifeStatusBadge
-                || (state.showQualityBadge && qualityReports.containsKey(person.id)))
-                ? 28f * scale
-                : 0f;
-            float metaWidth = Math.max(1f, width - pad * 2f - qualityReserve);
-            float bottomBaseline = top + height - pad - 2f * scale;
-            float iconSize = (compactCards ? 11.5f : 13.5f) * textScale;
-            float iconGap = 5f * textScale;
-            float metaTextLeft = metaLeft + iconSize + iconGap;
-            float metaTextWidth = Math.max(1f, metaWidth - iconSize - iconGap);
-            if (!date.isEmpty() && !place.isEmpty()) {
-                float dateBaseline = bottomBaseline - (compactCards ? 19f : 21f) * textScale;
-                drawCalendarMetaIcon(canvas, metaLeft, dateBaseline, iconSize);
-                drawFittedSingleLine(canvas, date, metaTextLeft, dateBaseline, metaTextWidth);
-                drawLocationMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
-                drawFittedSingleLine(canvas, place, metaTextLeft, bottomBaseline, metaTextWidth);
-            } else if (!date.isEmpty()) {
-                drawCalendarMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
-                drawFittedSingleLine(canvas, date, metaTextLeft, bottomBaseline, metaTextWidth);
-            } else if (!place.isEmpty()) {
-                drawLocationMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
-                drawFittedSingleLine(canvas, place, metaTextLeft, bottomBaseline, metaTextWidth);
-            }
+            drawCardDetails(canvas, person, cardMeta.date, cardMeta.place, left, top, width, height, exportMode);
         }
-        if (!exportMode) {
+        if (!exportMode || htmlRendering) {
             drawQualityIndicator(canvas, person, left, top, width, height);
             drawLifeStatusIndicator(canvas, person, left, top, width, height);
+        }
+    }
+
+    private void drawCardDetails(Canvas canvas, Person person, String date, String place,
+                                 float left, float top, float width, float height, boolean exportMode) {
+        float pad = (compactCards ? 10f : 14f) * scale;
+        float textScale = cardTextScale();
+        textPaint.setFakeBoldText(false);
+        textPaint.setTypeface(uiRegular);
+        textPaint.setColor(cardSecondaryTextColor());
+        // Dates and place are what people read most after the name; one step larger
+        // than before still leaves 15+ world units under the avatar.
+        textPaint.setTextSize((compactCards ? 14f : 16.5f) * textScale);
+        float metaLeft = left + pad;
+        float qualityReserve = (!exportMode || htmlRendering) && (state.showLifeStatusBadge
+            || (state.showQualityBadge && qualityReports.containsKey(person.id)))
+            ? 28f * scale
+            : 0f;
+        float metaWidth = Math.max(1f, width - pad * 2f - qualityReserve);
+        float bottomBaseline = top + height - pad - 2f * scale;
+        float iconSize = (compactCards ? 11.5f : 13.5f) * textScale;
+        float iconGap = 5f * textScale;
+        float metaTextLeft = metaLeft + iconSize + iconGap;
+        float metaTextWidth = Math.max(1f, metaWidth - iconSize - iconGap);
+        if (!date.isEmpty() && !place.isEmpty()) {
+            float dateBaseline = bottomBaseline - (compactCards ? 19f : 21f) * textScale;
+            drawCalendarMetaIcon(canvas, metaLeft, dateBaseline, iconSize);
+            drawFittedSingleLine(canvas, date, metaTextLeft, dateBaseline, metaTextWidth);
+            drawLocationMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
+            drawFittedSingleLine(canvas, place, metaTextLeft, bottomBaseline, metaTextWidth);
+        } else if (!date.isEmpty()) {
+            drawCalendarMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
+            drawFittedSingleLine(canvas, date, metaTextLeft, bottomBaseline, metaTextWidth);
+        } else if (!place.isEmpty()) {
+            drawLocationMetaIcon(canvas, metaLeft, bottomBaseline, iconSize);
+            drawFittedSingleLine(canvas, place, metaTextLeft, bottomBaseline, metaTextWidth);
+        }
+    }
+
+    /** Paints the switchable, localized metadata separately from the card surface. */
+    boolean drawHtmlCardDetails(Canvas canvas, Person person, int stripHeight, boolean english) {
+        refreshToday();
+        String date = dateMeta(person, english);
+        String place = person.place == null ? "" : person.place.trim();
+        if (date.isEmpty() && place.isEmpty()) return false;
+        float oldScale = scale;
+        scale = 1f;
+        htmlRendering = true;
+        activeCardColor = styledCardColor(person.color, person);
+        try {
+            float height = cardHeightWorld();
+            drawCardDetails(canvas, person, date, place, 0f, stripHeight - height, cardWidthWorld(), height, true);
+            return true;
+        } finally {
+            scale = oldScale;
+            htmlRendering = false;
         }
     }
 
@@ -2395,19 +2519,23 @@ final class TreeCanvasView extends View {
     }
 
     private String dateMeta(Person person) {
+        return dateMeta(person, AppLanguage.isEnglish(getContext()));
+    }
+
+    private String dateMeta(Person person, boolean english) {
         String born = displayDate(person.bornDay, person.bornMonth, person.bornYear);
         String died = displayDate(person.diedDay, person.diedMonth, person.diedYear);
         int age = age(person);
         // Only a year is known for many ancestors, so the age is marked as approximate.
         String ageText = age < 0 ? ""
-            : " (" + (BirthdayCalculator.hasExactAge(person) ? "" : "≈") + ageLabel(age) + ")";
+            : " (" + (BirthdayCalculator.hasExactAge(person) ? "" : "≈") + ageLabel(age, english) + ")";
         if (!born.isEmpty() && !died.isEmpty()) return born + " – " + died + ageText;
         if (!born.isEmpty()) {
-            return (AppLanguage.isEnglish(getContext()) ? "Born " : "Род. ")
+            return (english ? "Born " : "Род. ")
                 + born + ageText;
         }
         if (!died.isEmpty()) {
-            return (AppLanguage.isEnglish(getContext()) ? "Died " : "Ум. ") + died;
+            return (english ? "Died " : "Ум. ") + died;
         }
         return "";
     }
@@ -2440,8 +2568,8 @@ final class TreeCanvasView extends View {
         }
     }
 
-    private String ageLabel(int age) {
-        if (AppLanguage.isEnglish(getContext())) {
+    private String ageLabel(int age, boolean english) {
+        if (english) {
             return age + (age == 1 ? " year" : " years");
         }
         int mod100 = age % 100;
@@ -2453,7 +2581,11 @@ final class TreeCanvasView extends View {
     }
 
     private CardMeta cardMeta(Person person) {
+        boolean starter = person.starterPlaceholder && state.needsTreeStart();
+        String displayName = starter ? AppLanguage.text(getContext(), "Первый человек")
+            : PersonNames.display(person, state.useMaidenNames);
         int signature = 17;
+        signature = 31 * signature + stringHash(displayName);
         signature = 31 * signature + stringHash(person.name);
         signature = 31 * signature + stringHash(person.surname);
         signature = 31 * signature + stringHash(person.givenName);
@@ -2484,8 +2616,8 @@ final class TreeCanvasView extends View {
             + " " + safe(person.notes)).toLowerCase(Locale.ROOT);
         CardMeta meta = new CardMeta(
             signature,
-            PersonNames.display(person, state.useMaidenNames),
-            initials(PersonNames.display(person, state.useMaidenNames)),
+            displayName,
+            initials(displayName),
             dateMeta(person),
             place,
             search);

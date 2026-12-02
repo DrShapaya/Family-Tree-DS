@@ -433,6 +433,8 @@ final class MainActivitySettings {
         return true;
     }
 
+    boolean isTrainingActive() { return trainingStep >= 0; }
+
     void close() {
         stopTraining(false);
     }

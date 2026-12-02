@@ -169,6 +169,7 @@ public final class MainActivity extends Activity {
     View landscapePeopleCloseHost;
     TextView zoomIndicator;
     TextView treeHint;
+    private TreeStartActions treeStartActions;
     View distantCardsWarning;
     View actionOverlay;
     boolean treeHintDismissed;
@@ -267,6 +268,11 @@ public final class MainActivity extends Activity {
     private OnBackInvokedCallback backInvokedCallback;
     private boolean activityStarted;
     private StartupSplash startupSplash;
+    private RuStoreReviewPrompter reviewPrompter;
+    private boolean reviewScreenReady;
+    private boolean reviewTouchActive;
+    private boolean reviewImportSaving;
+    private long reviewLastInteraction;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -449,6 +455,7 @@ public final class MainActivity extends Activity {
             restoreSettingsScroll(scrollY);
         }
         Runnable afterStartup = () -> {
+            reviewScreenReady = true;
             if (!isFinishing() && !isDestroyed() && stage != null) {
                 stage.postDelayed(this::offerTrainingIfNeeded, 420);
             }
@@ -520,6 +527,76 @@ public final class MainActivity extends Activity {
             return;
         }
         finishAfterTransition();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        reviewLastInteraction = android.os.SystemClock.elapsedRealtime();
+        reviewPrompter = RuStoreReviewPrompter.get(this);
+        reviewPrompter.resume(this);
+    }
+
+    @Override
+    protected void onPause() {
+        if (reviewPrompter != null) reviewPrompter.pause(this);
+        reviewTouchActive = false;
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        reviewLastInteraction = android.os.SystemClock.elapsedRealtime();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) reviewTouchActive = true;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) reviewTouchActive = false;
+        reviewLastInteraction = android.os.SystemClock.elapsedRealtime();
+        return super.dispatchTouchEvent(event);
+    }
+
+    boolean canPromptReview() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus()
+            && reviewScreenReady && state != null && treeView != null
+            && !state.needsTreeStart()
+            && treeView.isShown() && treeView.getWidth() > 0 && !treeView.isLayoutRequested()
+            && activePanel.isEmpty() && !arrangeInProgress && !reviewTouchActive && !reviewImportSaving
+            && android.os.SystemClock.elapsedRealtime() - reviewLastInteraction >= 1500L
+            && pendingLinkType.isEmpty() && pendingBranchMode.isEmpty() && activeGuideMode.isEmpty()
+            && (filesModule == null || !filesModule.isImportInProgress())
+            && (settingsModule == null || !settingsModule.isTrainingActive());
+    }
+
+    void onTreeImportedForReview() {
+        TreeState imported = state;
+        if (saveCoordinator == null) return;
+        // saveOnly() merely queues a debounced write; eligibility needs its actual result.
+        reviewImportSaving = true;
+        saveCoordinator.saveThen(saved -> {
+            if (saved && !isDestroyed() && state == imported) markImportedTreeAfterDraw(imported);
+            else reviewImportSaving = false;
+        });
+    }
+
+    private void markImportedTreeAfterDraw(TreeState imported) {
+        TreeCanvasView canvas = treeView;
+        canvas.getViewTreeObserver().addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener() {
+            private boolean drawn;
+            @Override public void onDraw() {
+                if (drawn) return;
+                drawn = true;
+                canvas.post(() -> {
+                    if (canvas.getViewTreeObserver().isAlive()) canvas.getViewTreeObserver().removeOnDrawListener(this);
+                    reviewImportSaving = false;
+                    if (!isDestroyed() && state == imported && reviewPrompter != null) reviewPrompter.imported();
+                });
+            }
+        });
+        canvas.invalidate();
     }
 
     @Override
@@ -649,6 +726,7 @@ public final class MainActivity extends Activity {
                 if (handlePendingBranch(person)) return;
                 selectedLinkId = "";
                 bindEditor(person);
+                if (state.needsTreeStart() && person.starterPlaceholder && !editingBlocked()) openPersonEditor();
                 if (KINSHIP_TAGS_SELECTED.equals(kinshipTagsMode)) refreshKinshipTags();
             }
             @Override public void onPersonMenu(Person person, float screenX, float screenY) {
@@ -708,6 +786,7 @@ public final class MainActivity extends Activity {
             }
         });
         stage.addView(treeView, new FrameLayout.LayoutParams(-1, -1));
+        treeStartActions = new TreeStartActions(this);
 
         if (isLandscapeLayout()) {
             landscapeFocusControlsHost = new LinearLayout(this);
@@ -1817,6 +1896,7 @@ public final class MainActivity extends Activity {
             "Показывает 10 последних локальных версий и позволяет восстановить любую из них.",
             run.apply(() -> filesModule.openVersions())));
         rows.addView(menuRow(R.drawable.ic_menu_import, "Импорт", "Загружает .ftree, JSON, GEDCOM и ZIP с фотографиями.", run.apply(this::openImport)));
+        rows.addView(menuRow(R.drawable.ic_menu_sparkles, "Новое дерево", "Быстрый старт на три поколения", run.apply(this::quickStart)));
         rows.addView(menuRow(
             R.drawable.ic_menu_export,
             "Отправить в другом формате",
@@ -2075,7 +2155,6 @@ public final class MainActivity extends Activity {
         rows.addView(menuRow(R.drawable.ic_menu_frame, "Рамка", "Выделяет карточки прямоугольной рамкой.", v -> startSelectionMode("rect")));
         rows.addView(menuRow(R.drawable.ic_menu_lasso, "Лассо", "Выделяет карточки свободной линией.", v -> startSelectionMode("lasso")));
         rows.addView(menuRow(R.drawable.ic_menu_branch, "Отображение ветки", "Выберите, какую часть дерева показать.", v -> togglePanel("branch")));
-        rows.addView(menuRow(R.drawable.ic_menu_add_person, "Быстрый старт", "Создаёт новое дерево за несколько шагов: вы, родители, бабушки и дедушки. Текущее дерево будет заменено после подтверждения.", v -> quickStart()));
         return panel;
     }
 
@@ -2103,7 +2182,8 @@ public final class MainActivity extends Activity {
         }
 
         arrangeInProgress = true;
-        TreeState working = TreeStateCopier.copy(state);
+        TreeState original = state;
+        TreeState working = TreeStateCopier.copy(original);
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -2153,9 +2233,9 @@ public final class MainActivity extends Activity {
 
         new Thread(() -> {
             final Throwable[] failure = {null};
-            boolean completed = false;
+            TreeLayoutEngine.ArrangeResult result = null;
             try {
-                completed = TreeLayoutEngine.layoutFresh(working, new TreeLayoutEngine.RebuildProgress() {
+                result = TreeLayoutEngine.arrangeFresh(working, new TreeLayoutEngine.RebuildProgress() {
                     @Override public boolean isCancelled() {
                         return cancelled.get();
                     }
@@ -2176,11 +2256,12 @@ public final class MainActivity extends Activity {
             } catch (Throwable error) {
                 failure[0] = error;
             }
-            boolean success = completed;
+            TreeLayoutEngine.ArrangeResult outcome = result;
             runOnUiThread(() -> {
                 Runnable complete = () -> finishManualArrange(
-                    dialog, working, cancelled.get(), success, failure[0], automatic);
-                if (success && failure[0] == null && !cancelled.get()) {
+                    dialog, original, working, cancelled.get(), outcome, failure[0], automatic);
+                if (outcome != null && outcome.status() == TreeLayoutEngine.ArrangeStatus.APPLIED
+                    && !cancelled.get()) {
                     progress.setProgress(progress.getMax(), true);
                     progress.postDelayed(complete, 180L);
                 } else {
@@ -2306,9 +2387,10 @@ public final class MainActivity extends Activity {
 
     private void finishManualArrange(
         Dialog dialog,
+        TreeState original,
         TreeState arranged,
         boolean cancelled,
-        boolean success,
+        TreeLayoutEngine.ArrangeResult outcome,
         Throwable failure,
         boolean automatic
     ) {
@@ -2319,8 +2401,26 @@ public final class MainActivity extends Activity {
             toast("Не удалось упорядочить дерево");
             return;
         }
-        if (cancelled || !success || arranged == null) {
+        if (cancelled || state != original
+            || (outcome != null && outcome.status() == TreeLayoutEngine.ArrangeStatus.CANCELLED)) {
             toast("Упорядочивание отменено");
+            return;
+        }
+        if (outcome == null || outcome.status() == TreeLayoutEngine.ArrangeStatus.INVALID) {
+            toast("Не удалось упорядочить дерево");
+            return;
+        }
+        if (outcome.status() == TreeLayoutEngine.ArrangeStatus.PIN_CONFLICT) {
+            LayoutConstraints.Violation problem = outcome.problem();
+            java.util.List<String> cards = new java.util.ArrayList<>();
+            if (problem != null) {
+                for (String id : new String[]{problem.firstId, problem.secondId}) {
+                    Person person = state.people.get(id);
+                    if (person != null && person.pinned && !person.name.trim().isEmpty()) cards.add(person.name);
+                }
+            }
+            String message = tr("Не удалось упорядочить дерево с текущими закреплениями");
+            toast(cards.isEmpty() ? message : message + " (" + String.join(", ", cards) + ")");
             return;
         }
         if (!automatic) recordUndo("Упорядочено дерево");
@@ -2374,6 +2474,8 @@ public final class MainActivity extends Activity {
             person.x = next.x;
             person.y = next.y;
         }
+        state.workspaceLeft = arranged.workspaceLeft;
+        state.workspaceTop = arranged.workspaceTop;
         state.workspaceWidth = arranged.workspaceWidth;
         state.workspaceHeight = arranged.workspaceHeight;
     }
@@ -2537,6 +2639,26 @@ public final class MainActivity extends Activity {
         lifeAppearanceRow.setTag("settings.lifeStatusAppearance");
         panel.addView(lifeAppearanceRow);
         panel.addView(themeRow());
+        View gridRow = settingSwitchRow(R.drawable.ic_menu_background_grid, "Сетка на фоне", state.gridVisible,
+            "Показывает сетку на поле дерева в любой теме. Не влияет на линии поколений и расположение карточек.",
+            v -> {
+                state.gridVisible = !state.gridVisible;
+                treeView.invalidate();
+                saveOnly();
+                refreshSettingsIfVisible();
+            });
+        gridRow.setTag("settings.gridVisible");
+        gridRow.setContentDescription(tr("Сетка на фоне"));
+        gridRow.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(state.gridVisible);
+            }
+        });
+        panel.addView(gridRow);
         panel.addView(scaleChoiceRow(
             R.drawable.ic_menu_sliders,
             "Размер шрифта",
@@ -2885,6 +3007,7 @@ public final class MainActivity extends Activity {
         TreeState local = state;
         if (local != null) {
             remote.theme = local.theme;
+            remote.gridVisible = local.gridVisible;
             remote.printScale = local.printScale;
             remote.uiScale = local.uiScale;
             remote.fontScale = local.fontScale;
@@ -3022,6 +3145,7 @@ public final class MainActivity extends Activity {
 
     void refreshLockUi() {
         boolean locked = editingBlocked();
+        if (treeStartActions != null) treeStartActions.refresh();
         if (lockRailButton != null) {
             int tint = locked ? Color.rgb(197, 83, 75) : Color.rgb(8, 122, 115);
             lockRailButton.setForeground(centeredIcon(
@@ -3057,6 +3181,7 @@ public final class MainActivity extends Activity {
         }
         boolean fullScreenPanel = "settings".equals(activePanel) || "people".equals(activePanel);
         boolean show = !fullScreenPanel && !locked && !focusTree
+            && (state == null || !state.needsTreeStart())
             && !treeHintDismissed && !treeHintAutoHidden;
         treeHint.setVisibility(show ? View.VISIBLE : View.GONE);
     }
@@ -3930,6 +4055,15 @@ public final class MainActivity extends Activity {
     private void clearLastPerson(Person person) {
         if (person == null) return;
         person.name = "Первый человек";
+        person.starterPlaceholder = true;
+        person.surname = "";
+        person.givenName = "";
+        person.patronymic = "";
+        person.maidenName = "";
+        person.namePartsSet = false;
+        person.maidenNameEnabled = false;
+        person.surnameDisplay = "inherit";
+        person.lifeStatus = PersonLifeStatus.UNKNOWN;
         person.born = "";
         person.died = "";
         person.bornDay = "";
@@ -4389,7 +4523,8 @@ public final class MainActivity extends Activity {
     }
 
     private void offerTrainingIfNeeded() {
-        if (state == null) return;
+        // Let the canvas start actions be the first decision. Training stays in Settings.
+        if (state == null || state.needsTreeStart()) return;
         android.content.SharedPreferences preferences = getSharedPreferences(UI_PREFERENCES, MODE_PRIVATE);
         boolean handledForApplication = preferences.getBoolean(TRAINING_OFFER_HANDLED, false);
         boolean existingTree = !state.people.isEmpty();
@@ -5010,6 +5145,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean saveOnly() {
+        if (treeStartActions != null) treeStartActions.refresh();
         syncSettingsToState();
         if (onlineManager != null) state.localEditEpoch = onlineManager.markLocalTreeChanged();
         if (saveCoordinator != null) saveCoordinator.requestDebounced();
@@ -5037,7 +5173,7 @@ public final class MainActivity extends Activity {
         DiagnosticsLogger.updateStateMetrics(state);
     }
 
-    private void openImport() {
+    void openImport() {
         filesModule.openImport();
     }
 
@@ -5491,7 +5627,7 @@ public final class MainActivity extends Activity {
         return MainActivityFiles.dateStamp();
     }
 
-    private void quickStart() {
+    void quickStart() {
         quickStartModule.open();
     }
     private void recolorSelected() {
@@ -5885,7 +6021,7 @@ public final class MainActivity extends Activity {
         row.addView(themeTile(
             R.drawable.ic_menu_sparkles,
             "Чистая",
-            "Без цвета и сетки",
+            "Нейтральные цвета",
             "clean".equals(theme),
             v -> setTheme("clean"),
             AppThemePalette.blue(),

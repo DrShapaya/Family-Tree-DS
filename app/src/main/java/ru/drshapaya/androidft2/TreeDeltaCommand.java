@@ -179,6 +179,7 @@ final class TreeDeltaCommand implements TreeCommand {
         if (a == null || b == null) return false;
         return Objects.equals(a.id, b.id)
             && Objects.equals(a.name, b.name)
+            && a.starterPlaceholder == b.starterPlaceholder
             && PersonNames.equal(a, b)
             && Objects.equals(a.born, b.born)
             && Objects.equals(a.died, b.died)
@@ -279,12 +280,15 @@ final class TreeDeltaCommand implements TreeCommand {
         final boolean onboardingCompleted;
         final boolean onboardingOffered;
         final boolean guidesVisible;
+        final boolean gridVisible;
         final boolean hideCardDetails;
         final boolean useMaidenNames, showQualityBadge, showLifeStatusBadge;
         final String lifeStatusAppearance;
         final boolean compactCards;
         final boolean focusTree;
         final boolean autoArrangeOnAdd;
+        final int workspaceLeft;
+        final int workspaceTop;
         final int workspaceWidth;
         final int workspaceHeight;
         final String parentLineMode;
@@ -305,6 +309,7 @@ final class TreeDeltaCommand implements TreeCommand {
             onboardingCompleted = state.onboardingCompleted;
             onboardingOffered = state.onboardingOffered;
             guidesVisible = state.guidesVisible;
+            gridVisible = state.gridVisible;
             hideCardDetails = state.hideCardDetails;
             useMaidenNames = state.useMaidenNames;
             showQualityBadge = state.showQualityBadge;
@@ -313,6 +318,8 @@ final class TreeDeltaCommand implements TreeCommand {
             compactCards = state.compactCards;
             focusTree = state.focusTree;
             autoArrangeOnAdd = state.autoArrangeOnAdd;
+            workspaceLeft = state.workspaceLeft;
+            workspaceTop = state.workspaceTop;
             workspaceWidth = state.workspaceWidth;
             workspaceHeight = state.workspaceHeight;
             parentLineMode = state.parentLineMode;
@@ -335,6 +342,7 @@ final class TreeDeltaCommand implements TreeCommand {
                 && onboardingCompleted == other.onboardingCompleted
                 && onboardingOffered == other.onboardingOffered
                 && guidesVisible == other.guidesVisible
+                && gridVisible == other.gridVisible
                 && hideCardDetails == other.hideCardDetails
                 && useMaidenNames == other.useMaidenNames
                 && showQualityBadge == other.showQualityBadge
@@ -343,6 +351,8 @@ final class TreeDeltaCommand implements TreeCommand {
                 && compactCards == other.compactCards
                 && focusTree == other.focusTree
                 && autoArrangeOnAdd == other.autoArrangeOnAdd
+                && workspaceLeft == other.workspaceLeft
+                && workspaceTop == other.workspaceTop
                 && workspaceWidth == other.workspaceWidth
                 && workspaceHeight == other.workspaceHeight
                 && Objects.equals(parentLineMode, other.parentLineMode)
@@ -364,6 +374,7 @@ final class TreeDeltaCommand implements TreeCommand {
             state.onboardingCompleted = onboardingCompleted;
             state.onboardingOffered = onboardingOffered;
             state.guidesVisible = guidesVisible;
+            state.gridVisible = gridVisible;
             state.hideCardDetails = hideCardDetails;
             state.useMaidenNames = useMaidenNames;
             state.showQualityBadge = showQualityBadge;
@@ -372,6 +383,8 @@ final class TreeDeltaCommand implements TreeCommand {
             state.compactCards = compactCards;
             state.focusTree = focusTree;
             state.autoArrangeOnAdd = autoArrangeOnAdd;
+            state.workspaceLeft = workspaceLeft;
+            state.workspaceTop = workspaceTop;
             state.workspaceWidth = workspaceWidth;
             state.workspaceHeight = workspaceHeight;
             state.parentLineMode = parentLineMode;

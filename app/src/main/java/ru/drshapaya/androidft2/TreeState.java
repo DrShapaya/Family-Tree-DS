@@ -30,6 +30,7 @@ final class TreeState {
     String rootId = "";
     String selectedId = "";
     String theme = "light";
+    boolean gridVisible = true;
     int printScale = 100;
     float uiScale = 1f;
     float fontScale = 1f;
@@ -49,6 +50,9 @@ final class TreeState {
     boolean compactCards = false;
     boolean focusTree = false;
     boolean autoArrangeOnAdd = false;
+    // World bounds. The legacy width and height fields store the right and bottom edges.
+    int workspaceLeft;
+    int workspaceTop;
     int workspaceWidth = 24000;
     int workspaceHeight = 16000;
     String parentLineMode = "smart";
@@ -76,6 +80,33 @@ final class TreeState {
             if (rootId.isEmpty()) rootId = selected.id;
         }
         return selected;
+    }
+
+    boolean needsTreeStart() {
+        if (people.isEmpty()) return true;
+        if (people.size() != 1 || !links.isEmpty()) return false;
+        Person p = people.values().iterator().next();
+        return p.starterPlaceholder && "Первый человек".equals(p.name)
+            && !p.namePartsSet && p.surname.isEmpty() && p.givenName.isEmpty()
+            && p.patronymic.isEmpty() && p.maidenName.isEmpty() && !p.maidenNameEnabled
+            && p.born.isEmpty() && p.died.isEmpty() && p.bornDay.isEmpty()
+            && p.bornMonth.isEmpty() && p.bornYear.isEmpty() && p.diedDay.isEmpty()
+            && p.diedMonth.isEmpty() && p.diedYear.isEmpty() && p.place.isEmpty()
+            && p.notes.isEmpty() && p.photo.isEmpty() && p.photoMediaId.isEmpty()
+            && p.memories.isEmpty() && !p.genderManual
+            && PersonLifeStatus.UNKNOWN.equals(p.lifeStatus)
+            && personAlbumMedia.isEmpty() && photoAlbumMedia.isEmpty()
+            && familyAlbumMedia.isEmpty();
+    }
+
+    /** Local upgrades may recover provenance from the recorded clear action, never from a name alone. */
+    void restoreLegacyStarter() {
+        if (people.size() != 1 || history.isEmpty()
+            || !"Очищена последняя карточка".equals(history.get(0).label)) return;
+        Person person = people.values().iterator().next();
+        if (person.starterPlaceholder) return;
+        person.starterPlaceholder = true;
+        if (!needsTreeStart()) person.starterPlaceholder = false;
     }
 
     Person addPerson(String name, float x, float y) {

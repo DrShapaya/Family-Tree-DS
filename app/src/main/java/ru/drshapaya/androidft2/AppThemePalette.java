@@ -10,6 +10,7 @@ final class AppThemePalette {
      * neutral and gradients become flat. Danger red, warning amber, green and card colours stay.
      */
     private static volatile boolean clean;
+    private static final ThreadLocal<String> renderTheme = new ThreadLocal<>();
     private static final int CLEAN_ACCENT = Color.rgb(45, 52, 58);
     private static final int CLEAN_ACCENT_SOFT = Color.rgb(104, 113, 121);
     private static final int CLEAN_SURFACE = Color.rgb(244, 245, 246);
@@ -38,7 +39,8 @@ final class AppThemePalette {
     }
 
     static boolean isDark() {
-        return dark;
+        String override = renderTheme.get();
+        return override == null ? dark : "dark".equals(override);
     }
 
     static void setClean(boolean enabled) {
@@ -46,7 +48,13 @@ final class AppThemePalette {
     }
 
     static boolean isClean() {
-        return clean;
+        String override = renderTheme.get();
+        return override == null ? clean : "clean".equals(override);
+    }
+
+    static void setRenderTheme(String theme) {
+        if (theme == null) renderTheme.remove();
+        else renderTheme.set(theme);
     }
 
     /** Teal, blue and violet hues used for brand accents (not red, amber or green). */
@@ -92,18 +100,18 @@ final class AppThemePalette {
     }
 
     static int ctaPrimary() {
-        if (clean) return CLEAN_ACCENT;
-        return dark ? CTA_PRIMARY_DARK : CTA_PRIMARY;
+        if (isClean()) return CLEAN_ACCENT;
+        return isDark() ? CTA_PRIMARY_DARK : CTA_PRIMARY;
     }
 
     static int ctaBlue() {
-        if (clean) return CLEAN_ACCENT;
-        return dark ? CTA_BLUE_DARK : CTA_BLUE;
+        if (isClean()) return CLEAN_ACCENT;
+        return isDark() ? CTA_BLUE_DARK : CTA_BLUE;
     }
 
     static int ctaSecondary() {
-        if (clean) return CLEAN_ACCENT;
-        return dark ? CTA_SECONDARY_DARK : CTA_SECONDARY;
+        if (isClean()) return CLEAN_ACCENT;
+        return isDark() ? CTA_SECONDARY_DARK : CTA_SECONDARY;
     }
 
     static int relationColor(String type) {
@@ -119,12 +127,12 @@ final class AppThemePalette {
     }
 
     static int text(int color) {
-        if (clean && Color.alpha(color) != 0 && brandHue(color)) {
+        if (isClean() && Color.alpha(color) != 0 && brandHue(color)) {
             int light = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000;
             if (light >= 200) return alpha(CLEAN_SURFACE, Color.alpha(color));
             return alpha(light >= 120 ? CLEAN_ACCENT_SOFT : CLEAN_ACCENT, Color.alpha(color));
         }
-        if (!dark || Color.alpha(color) == 0) return color;
+        if (!isDark() || Color.alpha(color) == 0) return color;
         int alpha = Color.alpha(color);
         int r = Color.red(color);
         int g = Color.green(color);
@@ -157,11 +165,11 @@ final class AppThemePalette {
     }
 
     static int surface(int color) {
-        if (clean && Color.alpha(color) != 0 && brandHue(color)) {
+        if (isClean() && Color.alpha(color) != 0 && brandHue(color)) {
             int light = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000;
             return alpha(light >= 185 ? CLEAN_SURFACE : CLEAN_ACCENT, Color.alpha(color));
         }
-        if (!dark || Color.alpha(color) == 0) return color;
+        if (!isDark() || Color.alpha(color) == 0) return color;
         int alpha = Color.alpha(color);
         int r = Color.red(color);
         int g = Color.green(color);
@@ -179,11 +187,11 @@ final class AppThemePalette {
     }
 
     static int stroke(int color) {
-        if (clean && Color.alpha(color) != 0 && brandHue(color)) {
+        if (isClean() && Color.alpha(color) != 0 && brandHue(color)) {
             int light = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000;
             return alpha(light >= 150 || Color.alpha(color) < 140 ? CLEAN_STROKE : CLEAN_ACCENT_SOFT, Math.max(Color.alpha(color), 160));
         }
-        if (!dark || Color.alpha(color) == 0) return color;
+        if (!isDark() || Color.alpha(color) == 0) return color;
         int alpha = Color.alpha(color);
         int mapped = text(color);
         int light = (Color.red(mapped) * 299 + Color.green(mapped) * 587 + Color.blue(mapped) * 114) / 1000;

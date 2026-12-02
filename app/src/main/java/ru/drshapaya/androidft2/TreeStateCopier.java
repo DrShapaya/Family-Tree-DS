@@ -51,6 +51,7 @@ final class TreeStateCopier {
         if (source == null) return target;
         target.searchCache = source.searchCache;
         target.name = source.name;
+        target.starterPlaceholder = source.starterPlaceholder;
         PersonNames.copy(source, target);
         target.born = source.born;
         target.died = source.died;
@@ -135,6 +136,7 @@ final class TreeStateCopier {
         target.rootId = source.rootId;
         target.selectedId = source.selectedId;
         target.theme = source.theme;
+        target.gridVisible = source.gridVisible;
         target.printScale = source.printScale;
         target.uiScale = source.uiScale;
         target.fontScale = source.fontScale;
@@ -154,6 +156,8 @@ final class TreeStateCopier {
         target.compactCards = source.compactCards;
         target.focusTree = source.focusTree;
         target.autoArrangeOnAdd = source.autoArrangeOnAdd;
+        target.workspaceLeft = source.workspaceLeft;
+        target.workspaceTop = source.workspaceTop;
         target.workspaceWidth = source.workspaceWidth;
         target.workspaceHeight = source.workspaceHeight;
         target.parentLineMode = source.parentLineMode;

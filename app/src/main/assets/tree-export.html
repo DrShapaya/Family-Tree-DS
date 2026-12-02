@@ -1,59 +1,1612 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Семейное дерево · Family Tree DS</title>
 <style>
-:root{color-scheme:light;--ink:#233c43;--muted:#637b80;--accent:#236c60;--line:#dbe5e4;--paper:#fff;--wash:#f3f7f6}*{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px/1.5 system-ui,-apple-system,sans-serif;background:var(--wash)}button,input{font:inherit}button{cursor:pointer;min-height:42px;border:1px solid var(--line);border-radius:12px;background:white;color:var(--ink);padding:9px 14px}button:hover{background:#eaf3ef;border-color:#b7d1c8}button:disabled{cursor:default;opacity:.4}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #54a899;outline-offset:2px}button.primary{color:white;background:var(--accent);border-color:var(--accent)}[hidden]{display:none!important}header{height:88px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;gap:18px}.brand{display:flex;align-items:center;gap:14px}.mark{width:44px;height:44px;border-radius:14px;background:#e6f1eb;display:grid;place-items:center;font-size:25px;color:var(--accent)}.eyebrow{font-size:10px;letter-spacing:2.3px;font-weight:700;color:var(--accent)}h1{font-family:Georgia,serif;font-size:25px;line-height:1.2;margin:3px 0}.header-right{display:flex;align-items:center;gap:16px}.counts{font-size:12px;color:var(--muted);text-align:right}.offline{font-size:11px;color:var(--accent);display:block}.workspace{display:flex;height:calc(100dvh - 88px);min-height:250px}aside{width:340px;flex-shrink:0;background:var(--paper);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:3}.panel-head{padding:20px 22px 14px;border-bottom:1px solid var(--line)}.panel-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;font-weight:650;font-size:15px}.panel-title button{min-height:32px;padding:3px 10px}.tabs{display:flex;gap:4px;background:var(--wash);padding:4px;border-radius:13px}.tabs button{flex:1;background:transparent;border:0;font-size:12px;min-height:34px;padding:7px}.tabs button[aria-selected=true]{background:#fff;box-shadow:0 1px 5px #14362b12;color:var(--accent);font-weight:650}.panel-body{overflow:auto;flex:1}.search-box{padding:18px 22px 8px;position:sticky;top:0;background:white;z-index:1}label{display:block;font-size:12px;font-weight:600;margin-bottom:7px}input{width:100%;border-radius:12px;border:1px solid #b9cfca;background:#f9fbfa;padding:12px;min-height:44px;color:var(--ink)}.result-count{font-size:11px;color:var(--muted);padding:9px 0 0}#results{padding:0 12px 18px}#results button,.relative{border:0;border-radius:12px;width:100%;text-align:left;display:flex;align-items:center;gap:12px;margin:3px 0;padding:11px 10px}#results button.active{background:#e8f2ed}#results small,.relative small{display:block;font-size:11px;color:var(--muted);margin-top:3px}.initials{width:36px;height:36px;display:grid;place-items:center;flex-shrink:0;border-radius:11px;background:#edf3ef;color:var(--accent);font-weight:650;font-size:13px}.row-text{overflow-wrap:anywhere;flex:1}.chevron{color:#94aaa5}#details{padding:24px 22px;overflow-wrap:anywhere}#details h2{font-family:Georgia,serif;font-size:27px;line-height:1.2;margin:15px 0 8px}#details h3{font-size:11px;text-transform:uppercase;letter-spacing:1.4px;margin:24px 0 10px}#details p{white-space:pre-wrap;color:var(--muted)}.portrait{width:88px;height:88px;border-radius:24px;object-fit:cover;display:block}.portrait.initials{display:grid;font-size:28px}.fact{padding:10px 0;border-bottom:1px solid #eef2f0}.fact small{display:block;color:var(--muted);font-size:11px}.fact span{display:block;margin-top:2px}.person-actions{display:flex;gap:7px;margin:20px 0}.person-actions button{flex:1;font-size:12px}.panel-footer{padding:12px 22px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}.map{position:relative;flex:1;min-width:0;overflow:hidden}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas.dragging{cursor:grabbing}.map-top{position:absolute;top:20px;left:22px;right:22px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}.map-top>*{pointer-events:auto}.location{border:1px solid var(--line);background:#fffffff2;border-radius:13px;padding:9px 14px;max-width:70%;box-shadow:0 3px 15px #203c3610}.location small{display:block;color:var(--muted);font-size:10px}.location strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.map-top button{box-shadow:0 3px 15px #203c3610}.tools{position:absolute;bottom:26px;right:24px;display:flex;align-items:center;gap:8px}.zoom{background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;box-shadow:0 4px 20px #183b3210}.zoom button{border:0;font-size:21px;background:transparent;padding:5px 12px}.zoom output{font-size:11px;font-variant-numeric:tabular-nums;min-width:48px;text-align:center}.legend{position:absolute;bottom:25px;left:24px;max-width:45%;font-size:11px;color:var(--muted);pointer-events:none}.legend div{margin-top:7px;display:flex;gap:12px;flex-wrap:wrap}.key{display:inline-flex;align-items:center;gap:5px}.key:before{content:"";width:17px;height:2px;background:#6e9d8b}.key.partner:before{background:#b69a77}.key.sibling:before{background:repeating-linear-gradient(90deg,#8da4b7 0 4px,transparent 4px 7px)}#panel-close,#mobile-people{display:none}#help{position:absolute;z-index:6;top:80px;right:24px;width:min(330px,calc(100% - 32px));padding:22px;border:1px solid var(--line);border-radius:18px;background:white;box-shadow:0 12px 50px #1b403025}#help h2{font-size:17px;margin:0 0 12px}#help p{color:var(--muted);font-size:13px}#help button{width:100%}.empty{padding:20px;color:var(--muted)}noscript{position:fixed;inset:90px 0 0;z-index:10;background:white;padding:30px}.mobile-only{display:none}
-@media(max-width:1050px){aside{width:300px}.legend{display:none}.location{max-width:60%}.tools{bottom:20px;right:20px}}
-@media(max-width:700px){header{height:72px;padding:0 16px;gap:8px}h1{font-size:20px}.eyebrow{font-size:8px;letter-spacing:1.6px}.mark{width:36px;height:36px;font-size:22px;border-radius:11px}.brand{gap:10px}.counts{display:none}.header-right{gap:6px}.header-right button{padding:8px 12px}.workspace{height:calc(100dvh - 72px)}aside{position:absolute;top:72px;bottom:0;width:min(360px,100%);box-shadow:20px 0 80px #1b403030;display:none}aside.open{display:flex}#panel-close,#mobile-people{display:block}.map-top{top:14px;left:14px;right:14px}.location{max-width:65%;padding:8px 12px}.tools{left:14px;right:14px;bottom:18px;justify-content:center;gap:6px}.tools>button{font-size:12px;padding:9px 11px}.zoom button{padding:5px 10px}.zoom output{min-width:40px}.mobile-only{display:block}#help{right:16px;top:70px}.panel-head{padding-top:16px}}
-@media(prefers-reduced-motion:no-preference){button{transition:background .15s,border-color .15s}}
-</style></head><body>
-<header><div class="brand"><div class="mark" aria-hidden="true">♧</div><div><div class="eyebrow">FAMILY TREE DS</div><h1 id="heading">Семейное дерево</h1></div></div><div class="header-right"><div class="counts"><span id="stats"></span><span id="offline" class="offline"></span></div><button id="mobile-people"></button><button id="help-toggle" aria-expanded="false">?</button></div></header>
-<main class="workspace"><aside id="panel"><div class="panel-head"><div class="panel-title"><span id="panel-title"></span><button id="panel-close" aria-label="Закрыть">×</button></div><div class="tabs" role="tablist"><button id="tab-people" role="tab" aria-controls="directory" aria-selected="false"></button><button id="tab-person" role="tab" aria-controls="details" aria-selected="true"></button></div></div><div class="panel-body"><section id="directory" role="tabpanel" aria-labelledby="tab-people" hidden><div class="search-box"><label id="search-label" for="search"></label><input id="search" type="search" autocomplete="off"><div id="result-count" class="result-count" role="status"></div></div><div id="results"></div></section><section id="details" role="tabpanel" aria-labelledby="tab-person" aria-live="polite"></section></div><div id="panel-footer" class="panel-footer"></div></aside>
-<section class="map"><canvas id="tree" tabindex="0"></canvas><div class="map-top"><div class="location"><small id="map-label"></small><strong id="location"></strong></div><button id="root"></button></div><div class="tools"><button id="back" disabled></button><button id="fit"></button><div class="zoom"><button id="out">−</button><output id="scale">100%</output><button id="in">+</button></div></div><div class="legend"><span id="hint"></span><div><span class="key" id="key-parent"></span><span class="key partner" id="key-partner"></span><span class="key sibling" id="key-sibling"></span></div></div><section id="help" hidden><h2 id="help-title"></h2><p id="help-text"></p><p id="help-privacy"></p><button id="help-close"></button></section></section></main>
+:root {
+  color-scheme:light; --paper:#fff; --wash:#f8fbfc; --ink:#1c2226; --muted:#65717a;
+  --accent:#087a73; --on-accent:#fff; --tint:#e8f8f6; --line:#d9e0e5; --bright:#18a999;
+  --secondary:#7052be; --secondary-soft:#f4efff; --blue:#2f8cff; --blue-soft:#e9f2ff;
+  --toggle-off:#dae0e4; --toggle-stroke:#d2d9de;
+  --canvas:#f3f6f8; --grid:#c4d0d7; --shadow:0 4px 14px #2238421f;
+  --action:linear-gradient(115deg,#08847a,#2d69be 60%,#6848c6);
+  font:14px/1.45 "Noto Sans DS",system-ui,sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark; --paper:#141d22; --wash:#1b252b; --ink:#eef4f6; --muted:#aebdc3;
+  --accent:#6aded1; --on-accent:#102923; --tint:#16302d; --line:#3d4e54; --bright:#18a999;
+  --secondary:#b8a0ff; --secondary-soft:#1c2638; --blue:#88b9ff; --blue-soft:#1c2638;
+  --toggle-off:#425258; --toggle-stroke:#53656c;
+  --canvas:#10171b; --grid:#374952; --shadow:0 4px 14px #0006;
+  --action:linear-gradient(115deg,#086c65,#28529a 60%,#563aae);
+}
+:root[data-theme="clean"] {
+  --wash:#f4f5f6; --ink:#1c2226; --muted:#65717a; --accent:#2d343a; --bright:#687179;
+  --tint:#eceff1; --line:#d6dbde; --canvas:#fff; --secondary:#2d343a; --secondary-soft:#f4f5f6;
+  --blue:#2d343a; --blue-soft:#f4f5f6; --action:#2d343a;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; color:var(--ink); background:var(--paper) }
+button,input { font:inherit; color:inherit }
+button { cursor:pointer; background:var(--paper); border:1px solid var(--line); border-radius:10px; min-height:42px; padding:8px 12px }
+button:hover { background:var(--tint) }
+button:disabled { cursor:default; opacity:.48 }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent) }
+.primary:hover { background:var(--accent); filter:brightness(1.1) }
+.icon-button { width:42px; padding:0; font-size:19px; flex:none }
+.app-header { display:flex; align-items:center; justify-content:space-between; flex:none; gap:10px; padding:6px 12px 8px; border-bottom:1px solid var(--line); background:var(--paper); z-index:3 }
+.brand { display:flex; align-items:center; gap:9px; min-width:0 }
+.brand > div { min-width:0 }
+.brand small { display:block; color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+h1 { margin:0; font-size:20px; line-height:1.25; font-weight:700 }
+.mark { width:34px; height:34px; display:grid; place-items:center; flex:none; border-radius:10px; overflow:hidden }
+.mark .control-icon { width:100%; height:100% }
+.header-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px }
+#help-open { color:var(--accent); font-size:16px; font-weight:700 }
+.question-mark { display:grid; place-items:center; width:22px; height:22px; border:1.5px solid currentColor; border-radius:50%; line-height:1 }
+.store-link { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:44px; border-radius:10px; padding:7px 10px; background:var(--action); color:#fff; text-decoration:none; text-align:center; font-size:12px; font-weight:700; line-height:1.2 }
+.store-link:hover { filter:brightness(1.1) }
+.store-link .control-icon { width:21px; height:21px }
+.workspace { position:relative; display:flex; flex:1; order:1; min-height:0; overflow:hidden }
+#panel { order:-1; width:min(350px,37vw); min-height:0; display:flex; flex-direction:column; flex:none; z-index:2; background:var(--wash); border-right:1px solid var(--line) }
+.panel-head { min-height:54px; padding:6px 14px 4px; display:flex; align-items:center; gap:8px; background:var(--wash) }
+.panel-head > div { flex:1; min-width:0 }
+.panel-head small { display:block; color:var(--muted); font-size:10px; font-weight:700 }
+.panel-head h2 { margin:0; font-size:20px; font-weight:700; overflow-wrap:anywhere }
+#panel[data-mode="person"] .panel-head { padding-block:10px }
+.profile-handle { width:44px; height:3px; flex:none; align-self:center; margin-top:8px; border-radius:999px; background:var(--grid) }
+.profile-footer { display:flex; justify-content:flex-end; padding:8px 14px 12px; border-top:1px solid var(--line); background:var(--wash) }
+.profile-footer button { display:flex; align-items:center; gap:7px; border:0; background:var(--action); color:#fff; font-weight:700; font-size:13px }
+.profile-footer .control-icon { background:currentColor }
+.panel-head h2:focus { outline:none }
+.panel-head .control-icon { width:22px; height:22px; background:var(--ink) }
+nav { order:2; display:flex; align-items:stretch; gap:6px; padding:6px 8px; background:var(--wash); border-top:1px solid var(--line); z-index:3 }
+nav button { min-width:0; min-height:58px; display:flex; flex:1; flex-direction:column; align-items:center; justify-content:center; gap:4px; border:1px solid transparent; background:transparent; padding:5px 2px; border-radius:10px; font-size:10px; font-weight:700; color:var(--ink); overflow-wrap:anywhere }
+nav .control-icon { width:23px; height:23px; background:currentColor }
+nav button[aria-expanded="true"] { color:var(--secondary); background:var(--tint); border-color:color-mix(in srgb,var(--bright) 32%,transparent) }
+#tab-people { border-radius:14px; background:linear-gradient(140deg,var(--tint),var(--paper),var(--secondary-soft)); border-color:color-mix(in srgb,var(--secondary) 18%,var(--line)) }
+#tab-people[aria-expanded="true"] { background:var(--action); color:#fff; border-color:transparent }
+.control-icon { width:18px; height:18px; flex:none }
+.icon-mask { display:inline-block; background:var(--accent); mask:var(--icon) center / contain no-repeat; -webkit-mask:var(--icon) center / contain no-repeat }
+.store-link .icon-mask { background:#fff }
+.icon-button { display:grid; place-items:center }
+.panel-options,#relationship-list { padding:4px 14px 16px }
+.section-label { margin:14px 4px 6px; color:var(--secondary); font-size:11px; font-weight:700 }
+.section-label:first-child { margin-top:0 }
+.action-tiles { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:8px }
+.action-tile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; min-width:0; min-height:110px; padding:9px 10px; text-align:center; border-radius:11px; background:var(--paper); color:var(--secondary); border-color:color-mix(in srgb,var(--secondary) 28%,var(--line)) }
+.action-tile > .control-icon { width:24px; height:24px; background:currentColor }
+.action-tile b { font-size:13px; line-height:1.3 }
+.action-tile small { color:var(--muted); font-size:11px; line-height:1.35 }
+.action-tile:hover,.action-tile[aria-pressed="true"] { background:var(--secondary-soft) }
+.parameter-row[aria-pressed="true"] { background:var(--tint); border-color:color-mix(in srgb,var(--bright) 50%,var(--line)) }
+#view-options { padding:0 14px 14px }
+#view-options .settings-section { margin:0; padding:8px 4px 6px; color:var(--secondary); font-size:10px; font-weight:700 }
+#view-options .settings-section:first-child { padding-top:3px }
+.parameter-row {
+  display:flex; align-items:center; gap:10px; position:relative; width:100%; min-height:56px;
+  margin:0 0 8px; padding:5px 8px 5px 10px; border:1px solid var(--line); border-radius:8px;
+  background:var(--paper); color:var(--ink); text-align:left; cursor:pointer;
+}
+.parameter-row:hover { background:color-mix(in srgb,var(--paper) 78%,var(--tint)) }
+.parameter-icon,.parameter-icon .control-icon { display:block; flex:none; width:24px; height:24px }
+.parameter-row > .control-icon { width:24px; height:24px }
+.parameter-arrow,.parameter-arrow .control-icon { display:block; width:18px; height:18px; flex:none }
+.parameter-arrow .control-icon { background:var(--muted) }
+.parameter-copy { min-width:0; flex:1 }
+.parameter-copy b { display:block; font-size:13px; line-height:1.3; font-weight:700 }
+.parameter-copy small { display:block; margin-top:3px; font-size:10px; line-height:1.35; color:var(--muted) }
+.switch-row input {
+  position:absolute; inset:auto 8px auto auto; width:44px; min-height:26px; height:26px;
+  margin:0; padding:0; opacity:0; cursor:pointer;
+}
+.switch-track { width:44px; height:26px; flex:none; position:relative; border:1px solid var(--toggle-stroke); border-radius:999px; background:var(--toggle-off); pointer-events:none }
+.switch-track::after {
+  content:""; position:absolute; top:2px; left:2px; width:20px; height:20px;
+  box-sizing:border-box; background:var(--paper); border:1px solid #3f525e26; border-radius:50%;
+  transition:transform .12s ease;
+}
+.switch-row input:checked + .switch-track { background:var(--bright); border-color:#087a7346 }
+.switch-row input:checked + .switch-track::after { transform:translateX(18px) }
+.switch-row input:focus-visible + .switch-track { outline:2px solid var(--accent); outline-offset:3px }
+@media(prefers-reduced-motion:reduce) { .switch-track::after { transition:none } }
+.theme-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0 0 8px }
+.theme-tile { min-width:0; min-height:72px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:8px; padding:5px 4px; text-align:center; font-size:11px }
+.theme-tile .control-icon { width:21px; height:21px; background:currentColor }
+.theme-tile b { font-weight:700 }
+.theme-tile small { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:9px }
+.theme-tile[aria-pressed="true"] { color:var(--theme-color,var(--accent)); background:var(--theme-surface,var(--tint)); border-color:color-mix(in srgb,var(--theme-color,var(--accent)) 40%,transparent) }
+.theme-tile[data-theme-choice="dark"] { --theme-color:var(--secondary); --theme-surface:var(--secondary-soft) }
+.theme-tile[data-theme-choice="clean"] { --theme-color:var(--blue); --theme-surface:var(--blue-soft) }
+.settings-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:12px }
+.settings-actions button { display:flex; align-items:center; gap:7px; text-align:left; font-size:12px }
+.panel-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain }
+.search-box { position:sticky; top:0; padding:6px 14px 8px; background:var(--wash); z-index:1 }
+.search-field { display:flex; align-items:center; gap:8px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--paper) }
+.search-field:focus-within { border-color:var(--accent) }
+.search-field input { border:0; padding-inline:0; background:transparent; outline:none }
+input { width:100%; min-height:44px; padding:9px 12px; border-radius:8px; border:1px solid var(--line); background:var(--paper) }
+#result-count { color:var(--secondary); font-size:11px; font-weight:700; margin:8px 4px 0 }
+#results { padding:0 14px 16px }
+.row { width:100%; min-height:56px; display:flex; align-items:center; gap:10px; border:1px solid var(--line); border-radius:10px; text-align:left; margin:0 0 7px; padding:7px 10px }
+.row[aria-current="true"] { background:var(--tint) }
+.row > .control-icon { background:var(--muted); width:16px; height:16px }
+.row-text { flex:1; min-width:0; overflow-wrap:anywhere; font-size:13px; font-weight:700 }
+.row-text small { display:block; color:var(--muted); font-size:11px; font-weight:400; margin-top:2px }
+.avatar { position:relative; width:36px; height:36px; flex:none; border-radius:50%; background:var(--tint); color:var(--accent); display:grid; place-items:center; font-weight:700; overflow:hidden }
+.avatar img { position:absolute; inset:0 auto auto 0; width:100%; height:100%; max-width:none }
+.avatar.large { width:88px; height:88px; font-size:24px; border:2px solid color-mix(in srgb,var(--avatar-color,var(--accent)) 70%,var(--paper)); background:var(--avatar-color,var(--tint)); color:var(--avatar-ink,var(--ink)) }
+#details { padding:4px 14px 20px; overflow-wrap:anywhere }
+.profile-tabs { position:sticky; top:0; z-index:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:4px; gap:3px; margin-bottom:12px; border-radius:10px; background:color-mix(in srgb,var(--line) 48%,var(--wash)) }
+.profile-tabs button { display:flex; align-items:center; justify-content:center; gap:5px; min-height:46px; padding:4px 2px; border:1px solid transparent; border-radius:8px; background:transparent; font-size:11px; font-weight:700 }
+.profile-tabs button[aria-selected="true"] { background:linear-gradient(130deg,var(--tint),var(--secondary-soft)); color:var(--secondary); border-color:color-mix(in srgb,var(--secondary) 28%,var(--line)) }
+.profile-tabs .control-icon { background:currentColor }
+.profile { display:flex; align-items:center; gap:12px; padding:12px; margin-bottom:12px; border:1px solid color-mix(in srgb,var(--secondary) 24%,var(--line)); border-radius:14px; background:linear-gradient(130deg,var(--tint),var(--secondary-soft)) }
+.profile h3 { margin:0 0 4px; font-size:15px; line-height:1.25 }
+.profile-dates { color:var(--muted); font-size:12px; margin-bottom:5px }
+.status { display:inline-flex; align-items:center; gap:5px; color:var(--ink); font-size:11px }
+.status i { width:17px; height:17px; border-radius:50%; display:grid; place-items:center }
+.status svg { width:11px; height:11px }
+.profile-group { margin:0 0 14px }
+.profile-group h3 { display:flex; align-items:center; gap:8px; margin:0 0 10px; color:var(--accent); font-size:13px }
+.profile-group-icon { display:grid; place-items:center; width:34px; height:34px; border:1px solid color-mix(in srgb,var(--bright) 35%,var(--line)); border-radius:9px; background:var(--tint) }
+.profile-group dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:0 }
+.fact { grid-column:1 / -1; min-width:0 }
+.fact.date { grid-column:auto }
+.fact dt { color:var(--muted); font-size:12px; font-weight:700; margin:0 0 4px }
+.fact dd,.profile-group p,.memory { margin:0; padding:9px 10px; border:1px solid var(--line); border-radius:9px; background:var(--paper); font-size:13px }
+.profile-group p,.memory p { white-space:pre-wrap }
+.memory { margin-bottom:8px }
+.memory p { margin:4px 0 0 }
+.memory time { display:block; color:var(--muted); font-size:12px }
+.empty { padding:14px; color:var(--muted) }
+.map { position:relative; flex:1; min-width:0; overflow:hidden; background:var(--canvas); color:var(--ink) }
+.map[data-canvas="canvas_background_paper"] { --canvas:#f5f1e5; --grid:#d9cfbc; background:radial-gradient(ellipse at top left,#fff9e7,transparent 72%),var(--canvas) }
+.map[data-canvas="canvas_background_blueprint"] { --canvas:#e2eef7; --grid:#8bb3cb }
+.map[data-canvas="canvas_background_deep_blueprint"] { --canvas:#07377e; --grid:#4383b7; background:linear-gradient(145deg,#133d76,#051e4e) }
+.map[data-canvas="canvas_background_garden"] { --canvas:#eef7eb; --grid:#bdd0bd; background:linear-gradient(145deg,#f2f7db,#d8eee0) }
+.map[data-canvas="canvas_background_botanical"] { --canvas:#f1deb5; --grid:#c3ae84; background:radial-gradient(ellipse at 50% 40%,#fff2d4,#dfc394) }
+:root[data-theme="dark"] .map[data-canvas="canvas_background_paper"] { --canvas:#212425; --grid:#555450; background:radial-gradient(ellipse at top left,#383633,#212425) }
+:root[data-theme="dark"] .map[data-canvas="canvas_background_blueprint"] { --canvas:#14222c; --grid:#416475 }
+:root[data-theme="dark"] .map[data-canvas="canvas_background_garden"] { --canvas:#172720; --grid:#405b4e; background:linear-gradient(145deg,#2b402b,#172720) }
+:root[data-theme="dark"] .map[data-canvas="canvas_background_botanical"] { --canvas:#1f1d15; --grid:#56533c; background:radial-gradient(ellipse at 50% 40%,#393223,#1f1d15) }
+canvas { display:block; width:100%; height:100%; touch-action:none; cursor:grab }
+canvas.dragging { cursor:grabbing }
+canvas:focus-visible { outline:1px solid color-mix(in srgb,var(--accent) 56%,transparent); outline-offset:-2px }
+.map-heading { position:absolute; top:8px; left:12px; right:10px; display:flex; align-items:center; gap:8px; pointer-events:none }
+#quick-search { width:46px; min-height:46px; pointer-events:auto; box-shadow:var(--shadow) }
+#quick-search .control-icon { width:22px; height:22px }
+.map-summary { display:flex; flex:1; min-width:0; align-items:center; gap:6px }
+#selection,.branch-chip { border:1px solid var(--line); border-radius:8px; padding:7px 10px; background:var(--paper); font-size:12px; box-shadow:var(--shadow) }
+#selection { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:62%; color:var(--muted) }
+.branch-chip { display:flex; align-items:center; gap:7px; pointer-events:auto; color:var(--accent); min-height:34px }
+.branch-chip .control-icon { width:14px; height:14px }
+.zoom-rail { position:absolute; top:64px; right:8px; display:grid; gap:6px; width:52px; padding:4px; background:var(--wash); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow) }
+.zoom-rail button { width:100%; min-height:42px; border-radius:8px }
+.zoom-rail .control-icon { width:21px; height:21px }
+#quick-profile .control-icon { background:var(--secondary) }
+#scale { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); min-width:60px; padding:5px 8px; border-radius:999px; background:#242a30cd; color:#fff; text-align:center; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums }
+dialog { width:min(420px,calc(100% - 24px)); padding:22px; border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--paper); box-shadow:var(--shadow) }
+dialog::backdrop { background:#10171b70 }
+dialog h2 { margin:0 0 8px; font-size:20px }
+dialog p { color:var(--muted) }
+#help { width:min(480px,calc(100% - 24px)); max-height:calc(100% - 24px); padding:16px; border-radius:18px }
+.help-list { display:grid; gap:6px; margin:14px 0 0; padding:0; list-style:none }
+.help-list li { display:flex; gap:10px; align-items:flex-start; padding:9px; border:1px solid var(--line); border-radius:10px; background:var(--wash) }
+.help-list .control-icon { width:21px; height:21px; margin-top:2px }
+.help-list b { font-size:13px }
+.help-list p { margin:2px 0 0; font-size:12px }
+#help-offline { margin:10px 3px; font-size:11px }
+#help-close { display:block; margin-left:auto }
+.visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+#setting-picker { width:min(470px,calc(100% - 28px)); max-height:calc(100% - 28px); padding:18px 18px 16px; border-radius:22px }
+#setting-picker::backdrop { background:#0005 }
+.picker-heading { display:flex; align-items:center; gap:13px }
+.picker-heading h2 { margin:0; font-size:20px; line-height:1.3 }
+.picker-heading p { margin:4px 0 0; font-size:11px }
+.picker-badge { display:grid; place-items:center; flex:none; width:50px; height:50px; border-radius:14px; background:var(--action); color:#fff; font-size:16px; font-weight:700 }
+.picker-badge .control-icon { width:24px; height:24px; background:#fff }
+.picker-choices { display:grid; gap:7px; margin-top:17px }
+.picker-choices .parameter-row { margin:0; border-radius:12px; min-height:54px }
+.picker-choices .parameter-row[aria-pressed="true"] { border-color:color-mix(in srgb,var(--bright) 54%,transparent); background:var(--tint) }
+.picker-choice-mark { display:grid; place-items:center; width:34px; height:34px; flex:none; border-radius:9px; background:var(--tint); color:var(--accent); font-size:12px; font-weight:700 }
+.picker-choice-mark .control-icon { width:20px; height:20px }
+#picker-cancel { width:100%; min-height:46px; margin-top:8px; border-radius:12px }
+@media(min-width:920px) and (min-aspect-ratio:1/1) {
+  body { display:grid; grid-template-columns:minmax(0,1fr) 88px; grid-template-rows:auto minmax(0,1fr) }
+  .app-header { grid-column:1 / -1; grid-row:1 }
+  .app-header h1 { font-size:17px }
+  .mark { width:38px; height:38px }
+  .workspace { grid-column:1; grid-row:2 }
+  nav { grid-column:2; grid-row:2; flex-direction:column; justify-content:center; padding:8px; border-top:0; border-left:1px solid var(--line) }
+  nav button { flex:0 0 52px }
+  .zoom-rail { right:auto; left:8px; top:56px }
+}
+@media(max-width:919px), (max-aspect-ratio:1/1) {
+  #panel { position:absolute; inset:auto 10px 8px; max-height:86%; width:auto; border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow) }
+  #panel[data-mode="people"],#panel[data-mode="settings"] { inset:0; max-height:none; border:0; border-radius:0 }
+  #panel[data-mode="person"] { inset:auto 2px 2px; max-height:98%; border-radius:17px }
+  nav { padding-bottom:max(6px,env(safe-area-inset-bottom)) }
+}
+@media(max-width:430px) {
+  .app-header { padding-inline:10px }
+  h1 { font-size:17px }
+  .brand small { font-size:11px }
+  .store-link { max-width:120px; padding-inline:7px; font-size:11px }
+  .store-link .control-icon { width:17px; height:17px }
+}
+@media(max-width:350px) {
+  h1 { font-size:15px }
+  .store-link { max-width:103px }
+  .profile-tabs button { flex-direction:column; gap:2px }
+}
+@media(max-height:430px) { .zoom-rail { top:56px; gap:3px } .zoom-rail button { min-height:32px } }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="brand">
+    <span class="mark" data-icon="brand" aria-hidden="true"></span>
+    <div><h1 id="viewer-title"></h1><small id="stats"></small></div>
+  </div>
+  <div class="header-actions">
+    <button id="help-open" type="button" class="icon-button" aria-haspopup="dialog" aria-controls="help"><span class="question-mark" aria-hidden="true">?</span></button>
+    <a id="download-app" class="store-link" data-icon="rustore" href="https://www.rustore.ru/catalog/app/ru.drshapaya.familytree" target="_blank" rel="noopener noreferrer"><span></span></a>
+  </div>
+</header>
+<nav id="navigation">
+  <button id="tab-tree" data-icon="tree" aria-controls="panel" aria-expanded="false"><span></span></button>
+  <button id="tab-person" data-icon="person" aria-controls="panel" aria-expanded="false"><span></span></button>
+  <button id="tab-people" data-icon="people" aria-controls="panel" aria-expanded="false"><span></span></button>
+  <button id="tab-links" data-icon="links" aria-controls="panel" aria-expanded="false"><span></span></button>
+  <button id="tab-settings" data-icon="settings" aria-controls="panel" aria-expanded="false"><span></span></button>
+</nav>
+<main class="workspace">
+  <section id="map" class="map">
+    <canvas id="tree" tabindex="0"></canvas>
+    <div class="map-heading">
+      <button id="quick-search" class="icon-button" data-icon="search"></button>
+      <div class="map-summary">
+        <span id="selection" role="status"></span>
+        <button id="branch-clear" class="branch-chip" data-icon="close" hidden><span></span></button>
+      </div>
+    </div>
+    <div class="zoom-rail">
+      <button id="quick-profile" class="icon-button" data-icon="person"></button>
+      <button id="fit" class="icon-button" data-icon="fit"></button>
+      <button id="out" class="icon-button" data-icon="minus"></button>
+      <button id="in" class="icon-button" data-icon="plus"></button>
+    </div>
+    <output id="scale">100%</output>
+  </section>
+  <aside id="panel" aria-labelledby="panel-title" hidden>
+    <div id="profile-handle" class="profile-handle" aria-hidden="true" hidden></div>
+    <div class="panel-head">
+      <div><small id="profile-eyebrow" data-copy="personCard" hidden></small><h2 id="panel-title"></h2></div>
+      <button id="panel-close" class="icon-button" data-icon="close"></button>
+    </div>
+    <div id="panel-body" class="panel-body">
+      <section id="directory" hidden>
+        <div class="search-box">
+          <label class="search-field" data-icon="search">
+            <span id="search-label" class="visually-hidden"></span>
+            <input id="search" type="search" autocomplete="off">
+          </label>
+          <div id="result-count" role="status"></div>
+        </div>
+        <div id="results"></div>
+      </section>
+      <section id="details" hidden></section>
+      <section id="relationship-list" hidden></section>
+      <section id="tree-options" class="panel-options" hidden>
+        <div class="action-tiles">
+          <button id="show-all" class="action-tile" data-icon="fit"><b data-copy="all"></b><small data-copy="allDetail"></small></button>
+          <button id="tree-guides" class="action-tile" data-icon="grid" aria-pressed="false"><b data-copy="guidesLabel"></b><small id="tree-guides-state"></small></button>
+        </div>
+        <button id="root" class="parameter-row" data-icon="root">
+          <span class="parameter-copy"><b data-copy="root"></b><small data-copy="rootDetail"></small></span>
+        </button>
+        <button id="show-selected" class="parameter-row" data-icon="person">
+          <span class="parameter-copy"><b data-copy="selectedCard"></b><small id="selected-card-name"></small></span>
+        </button>
+        <h3 class="section-label" data-copy="branch"></h3>
+        <button id="ancestors" class="parameter-row" data-icon="ancestors" aria-pressed="false">
+          <span class="parameter-copy"><b data-copy="ancestors"></b><small data-copy="ancestorsDetail"></small></span>
+        </button>
+        <button id="descendants" class="parameter-row" data-icon="descendants" aria-pressed="false">
+          <span class="parameter-copy"><b data-copy="descendants"></b><small data-copy="descendantsDetail"></small></span>
+        </button>
+        <button id="near" class="parameter-row" data-icon="branch" aria-pressed="false">
+          <span class="parameter-copy"><b data-copy="near"></b><small data-copy="nearDetail"></small></span>
+        </button>
+      </section>
+      <section id="view-options" class="panel-options" hidden>
+        <h3 class="settings-section" id="interface-label"></h3>
+          <button id="language-row" type="button" class="parameter-row" aria-haspopup="dialog">
+            <span class="parameter-icon" data-icon="language" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="language-label"></b><small id="language-detail"></small></span>
+          </button>
+        <h3 class="settings-section" id="canvas-label"></h3>
+        <div class="theme-row" role="group" aria-labelledby="theme-label">
+          <span id="theme-label" class="visually-hidden"></span>
+            <button type="button" class="theme-tile" data-theme-choice="light" data-icon="light" aria-pressed="false">
+              <b id="theme-light-label"></b><small id="theme-light-detail"></small>
+            </button>
+            <button type="button" class="theme-tile" data-theme-choice="dark" data-icon="dark" aria-pressed="false">
+              <b id="theme-dark-label"></b><small id="theme-dark-detail"></small>
+            </button>
+            <button type="button" class="theme-tile" data-theme-choice="clean" data-icon="clean" aria-pressed="false">
+              <b id="theme-clean-label"></b><small id="theme-clean-detail"></small>
+            </button>
+        </div>
+          <button id="background-row" type="button" class="parameter-row" aria-haspopup="dialog">
+            <span class="parameter-icon" data-icon="palette" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="background-label"></b><small id="background-detail"></small></span>
+          </button>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="grid" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="grid-label"></b><small id="grid-detail"></small></span>
+            <input type="checkbox" id="grid-switch" role="switch" aria-labelledby="grid-label" aria-describedby="grid-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="grid" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="guides-label"></b><small id="guides-detail"></small></span>
+            <input type="checkbox" id="guides-switch" role="switch" aria-labelledby="guides-label" aria-describedby="guides-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="eye-off" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="card-details-label"></b><small id="card-details-detail"></small></span>
+            <input type="checkbox" id="card-details-switch" role="switch" aria-labelledby="card-details-label" aria-describedby="card-details-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        <h3 class="settings-section" id="line-label"></h3>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="straight" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="shape-label"></b><small id="shape-detail"></small></span>
+            <input type="checkbox" id="shape-switch" role="switch" aria-labelledby="shape-label" aria-describedby="shape-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="links" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="origin-label"></b><small id="origin-detail"></small></span>
+            <input type="checkbox" id="origin-switch" role="switch" aria-labelledby="origin-label" aria-describedby="origin-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <button id="line-color-row" type="button" class="parameter-row" aria-haspopup="dialog">
+            <span class="parameter-icon" data-icon="palette" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="line-color-label"></b><small id="line-color-detail"></small></span>
+          </button>
+          <label class="parameter-row switch-row">
+            <span class="parameter-icon" data-icon="eye" aria-hidden="true"></span>
+            <span class="parameter-copy"><b id="links-label"></b><small id="links-detail"></small></span>
+            <input type="checkbox" id="links-switch" role="switch" aria-labelledby="links-label" aria-describedby="links-detail">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        <div class="settings-actions">
+          <button id="reset-settings"></button>
+        </div>
+      </section>
+    </div>
+    <footer id="profile-footer" class="profile-footer" hidden>
+      <button id="profile-locate" data-icon="root"><span data-copy="center"></span></button>
+    </footer>
+  </aside>
+</main>
+<dialog id="setting-picker" aria-labelledby="picker-title">
+  <div class="picker-heading">
+    <span id="picker-badge" class="picker-badge" aria-hidden="true"></span>
+    <div><h2 id="picker-title"></h2><p id="picker-detail"></p></div>
+  </div>
+  <div id="picker-choices" class="picker-choices"></div>
+  <button type="button" id="picker-cancel"></button>
+</dialog>
+<dialog id="help" aria-labelledby="help-title">
+  <div class="picker-heading">
+    <span class="picker-badge" aria-hidden="true">?</span>
+    <h2 id="help-title" data-copy="help"></h2>
+  </div>
+  <ul class="help-list">
+    <li data-icon="fit"><div><b data-copy="helpMove"></b><p data-copy="helpMoveDetail"></p></div></li>
+    <li data-icon="search"><div><b data-copy="helpFind"></b><p data-copy="helpFindDetail"></p></div></li>
+    <li data-icon="branch"><div><b data-copy="helpBranch"></b><p data-copy="helpBranchDetail"></p></div></li>
+    <li data-icon="settings"><div><b data-copy="helpSettings"></b><p data-copy="helpSettingsDetail"></p></div></li>
+  </ul>
+  <p id="help-offline" data-copy="offline"></p>
+  <button id="help-close" class="primary" data-copy="close" autofocus></button>
+</dialog>
 <noscript>Для просмотра дерева включите JavaScript в браузере. / Enable JavaScript to view this tree.</noscript>
 <script type="application/json" id="tree-data">__TREE_DATA__</script>
 <script>
 'use strict';
-const $=id=>document.getElementById(id),data=JSON.parse($('tree-data').textContent),en=data.english;
-const t=en?{title:'Family tree',people:'People',person:'Person',search:'Find someone',placeholder:'Name, surname or birthplace',all:'Whole tree',root:'Starting person',back:'Back',offline:'Offline copy · no internet needed',count:'people',links:'relationships',empty:'No matches. Try another name.',choose:'Select a person on the tree or in the list.',born:'Born',died:'Died',place:'Birthplace',notes:'Their story',family:'Family',parent:'Parent',child:'Child',partner:'Partner',sibling:'Sibling',memories:'Memories',center:'Find on tree',near:'Show family',map:'FAMILY CONNECTIONS',hint:'Drag to move · Scroll to zoom',help:'Explore your family',instructions:'Select a card to read the story and navigate to relatives. Drag the tree with a mouse or one finger; pinch with two fingers to zoom. “Whole tree” shows everyone. Use Back to return to a person.',privacy:'This file works offline. Photos are inside the file. Editing and attachments are available in the Family Tree DS app.',close:'Close',more:'Show more',zoomIn:'Zoom in',zoomOut:'Zoom out',footer:'A family story to keep and share'}:{title:'Семейное дерево',people:'Все персоны',person:'Карточка',search:'Найти человека',placeholder:'Имя, фамилия или место рождения',all:'Всё дерево',root:'К началу',back:'Назад',offline:'Автономная копия · без интернета',count:'персон',links:'связей',empty:'Ничего не найдено. Попробуйте другое имя.',choose:'Выберите человека на дереве или в списке.',born:'Рождение',died:'Смерть',place:'Место рождения',notes:'История жизни',family:'Родственники',parent:'Родитель',child:'Ребёнок',partner:'Партнёр',sibling:'Брат / сестра',memories:'Воспоминания',center:'Найти на дереве',near:'Показать семью',map:'СЕМЕЙНЫЕ СВЯЗИ',hint:'Перетаскивайте дерево · Колесо меняет масштаб',help:'Как смотреть дерево',instructions:'Нажмите на карточку, чтобы прочитать историю и перейти к родственникам. Двигайте дерево мышью или одним пальцем, меняйте масштаб двумя пальцами. «Всё дерево» покажет всех. Кнопка «Назад» вернёт к предыдущему человеку.',privacy:'Файл работает без интернета, фотографии находятся внутри. Редактирование и вложения доступны в приложении Family Tree DS.',close:'Понятно',more:'Показать ещё',zoomIn:'Увеличить',zoomOut:'Уменьшить',footer:'История семьи, которую можно сохранить и передать'};
-for(const [id,text] of Object.entries({heading:t.title,'panel-title':t.people,'tab-people':t.people,'tab-person':t.person,'search-label':t.search,'mobile-people':t.search,root:t.root,fit:t.all,back:'← '+t.back,offline:t.offline,'map-label':t.map,hint:t.hint,'key-parent':t.parent,'key-partner':t.partner,'key-sibling':t.sibling,'help-title':t.help,'help-text':t.instructions,'help-privacy':t.privacy,'help-close':t.close,'panel-footer':t.footer}))$(id).textContent=text;
-document.documentElement.lang=en?'en':'ru';document.title=t.title+' · Family Tree DS';$('search').placeholder=t.placeholder;$('tree').ariaLabel=t.title;$('in').ariaLabel=t.zoomIn;$('out').ariaLabel=t.zoomOut;$('panel-close').ariaLabel=t.close;$('help-toggle').ariaLabel=t.help;$('stats').textContent=data.people.length+' '+t.count+' · '+data.links.length+' '+t.links;
-const people=new Map(data.people.map(p=>[p.id,p])),relatives=new Map(data.people.map(p=>[p.id,[]]));
-for(const r of data.links){if(!people.has(r.from)||!people.has(r.to))continue;relatives.get(r.from).push([r.to,r.type==='parent'?'child':r.type]);relatives.get(r.to).push([r.from,r.type]);}
-const canvas=$('tree'),ctx=canvas.getContext('2d'),W=280,H=160,images=new Map(),history=[];let cw=1,ch=1,zoom=1,tx=0,ty=0,selected='',scheduled=false,resultLimit=80;
-function add(parent,tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e;}
-function initials(name){return name.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]||'').join('').toUpperCase();}
-function tab(which,open=true){const list=which==='people';$('directory').hidden=!list;$('details').hidden=list;$('tab-people').setAttribute('aria-selected',list);$('tab-person').setAttribute('aria-selected',!list);if(open)$('panel').classList.add('open');}
-function closePanel(){$('panel').classList.remove('open');canvas.focus({preventScroll:true});}
-function imageFor(p){if(!p.photo)return null;if(images.has(p.id))return images.get(p.id);const im=new Image();images.set(p.id,im);im.onload=redraw;im.src=p.photo;return im;}
-function rounded(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
-const clippedText=new Map(),wrappedNames=new Map(),searchText=new Map(data.people.map(p=>[p.id,(p.name+' '+(p.fullName||'')+' '+(p.maidenName||'')+' '+p.place).toLocaleLowerCase()]));
-function clip(text,width){text=String(text||'');const key=ctx.font+'\0'+width+'\0'+text;if(clippedText.has(key))return clippedText.get(key);const original=text;if(ctx.measureText(text).width>width){while(text.length&&ctx.measureText(text+'…').width>width)text=text.slice(0,-1);text+='…';}clippedText.set(key,text);return text;}
-function sceneCell(v){return Math.max(-2147483648,Math.min(2147483647,Math.floor(v/640)));}
-function sceneIndex(items,bounds){const entries=items.map(item=>({item,b:bounds(item)})),cells=new Map(),long=[];for(let i=0;i<entries.length;i++){const b=entries[i].b;if(!b)continue;const x1=sceneCell(b[0]),y1=sceneCell(b[1]),x2=sceneCell(b[2]),y2=sceneCell(b[3]);if((x2-x1+1)*(y2-y1+1)>64){long.push(i);continue;}for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++){const k=x+','+y;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(i);}}return(l,t,r,b)=>{const x1=sceneCell(l),y1=sceneCell(t),x2=sceneCell(r),y2=sceneCell(b);let ids;if((x2-x1+1)*(y2-y1+1)>4096)ids=entries.map((_,i)=>i);else{const found=new Set(long);for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)for(const i of cells.get(x+','+y)||[])found.add(i);ids=[...found].sort((a,b)=>a-b);}return ids.filter(i=>{const q=entries[i].b;return q&&q[0]<=r&&q[2]>=l&&q[1]<=b&&q[3]>=t;}).map(i=>entries[i].item);};}
-const visibleCards=sceneIndex(data.people,p=>[p.x,p.y,p.x+W,p.y+H]);
-const visibleLinks=sceneIndex(data.links,r=>{const a=people.get(r.from),b=people.get(r.to);return a&&b?[Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x)+W,Math.max(a.y,b.y)+H]:null;});
-function redraw(){if(scheduled)return;scheduled=true;requestAnimationFrame(draw);}
-function draw(){scheduled=false;const dpr=Math.min(devicePixelRatio||1,2);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#f3f7f6';ctx.fillRect(0,0,cw,ch);ctx.fillStyle='#d7e2de';const step=32;for(let x=((tx%step)+step)%step;x<cw;x+=step)for(let y=((ty%step)+step)%step;y<ch;y+=step){ctx.beginPath();ctx.arc(x,y,.65,0,7);ctx.fill();}ctx.translate(tx,ty);ctx.scale(zoom,zoom);const left=-tx/zoom,right=(cw-tx)/zoom,top=-ty/zoom,bottom=(ch-ty)/zoom;
-for(const r of visibleLinks(left,top,right,bottom)){const a=people.get(r.from),b=people.get(r.to);if(!a||!b||Math.max(a.x,b.x)+W<left||Math.min(a.x,b.x)>right||Math.max(a.y,b.y)+H<top||Math.min(a.y,b.y)>bottom)continue;const active=r.from===selected||r.to===selected;ctx.strokeStyle=r.type==='parent'?(active?'#347e68':'#a2bdb0'):r.type==='partner'?'#b69a77':'#8da4b7';ctx.lineWidth=(active?2.6:1.5)/Math.max(.4,zoom);ctx.setLineDash(r.type==='sibling'?[7,6]:[]);ctx.beginPath();if(r.type==='parent'){const ax=a.x+W/2,ay=a.y+H,bx=b.x+W/2,by=b.y,mid=(ay+by)/2;ctx.moveTo(ax,ay);ctx.bezierCurveTo(ax,mid,bx,mid,bx,by);}else{ctx.moveTo(a.x+W/2,a.y+H/2);ctx.lineTo(b.x+W/2,b.y+H/2);}ctx.stroke();}ctx.setLineDash([]);
-for(const p of visibleCards(left,top,right,bottom)){if(p.x+W<left||p.x>right||p.y+H<top||p.y>bottom)continue;const active=p.id===selected;rounded(p.x,p.y+3,W,H,15);ctx.fillStyle='#153a2810';ctx.fill();rounded(p.x,p.y,W,H,15);ctx.fillStyle=active?'#edf6ef':'white';ctx.fill();ctx.strokeStyle=active?'#347e68':'#d1dfd8';ctx.lineWidth=active?2.8:1;ctx.stroke();const im=imageFor(p);if(im&&im.complete&&im.naturalWidth){ctx.save();rounded(p.x+18,p.y+20,50,50,14);ctx.clip();const s=Math.min(im.naturalWidth,im.naturalHeight);ctx.drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,p.x+18,p.y+20,50,50);ctx.restore();}else{rounded(p.x+18,p.y+20,50,50,14);ctx.fillStyle='#eaf1eb';ctx.fill();ctx.fillStyle='#4d7c67';ctx.font='600 19px system-ui';ctx.fillText(initials(p.name),p.x+27,p.y+52);}ctx.fillStyle='#233c43';ctx.font='600 16px system-ui';let lines=wrappedNames.get(p.id);if(!lines){const words=p.name.split(/\s+/);let line='';lines=[];for(const word of words){if(ctx.measureText(line+' '+word).width>176&&line){lines.push(line);line=word;}else line+=(line?' ':'')+word;}lines.push(line);wrappedNames.set(p.id,lines);}ctx.fillText(clip(lines[0],176),p.x+82,p.y+39);if(lines.length>1)ctx.fillText(clip(lines.slice(1).join(' '),176),p.x+82,p.y+63);ctx.fillStyle='#637b80';ctx.font='13px system-ui';ctx.fillText(clip([p.born,p.died].filter(Boolean).join(' — '),244),p.x+18,p.y+109);ctx.fillStyle='#e0e9e4';ctx.fillRect(p.x+18,p.y+123,W-36,1);ctx.fillStyle='#637b80';ctx.font='11px system-ui';ctx.fillText(clip(p.place||((relatives.get(p.id)||[]).length+' '+t.links),235),p.x+18,p.y+143);}
-$('scale').value=Math.round(zoom*100)+'%';}
-function fit(list=data.people){if(!list.length){redraw();return;}let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;for(const p of list){x=Math.min(x,p.x);y=Math.min(y,p.y);r=Math.max(r,p.x+W);b=Math.max(b,p.y+H);}zoom=Math.max(.0001,Math.min(1.15,(cw-64)/(r-x),(ch-170)/(b-y)));tx=(cw-(r-x)*zoom)/2-x*zoom;ty=85+(ch-170-(b-y)*zoom)/2-y*zoom;redraw();}
-function center(p){zoom=Math.max(.8,Math.min(1.15,zoom));if(cw<400)zoom=Math.min(zoom,(cw-50)/W);tx=cw/2-(p.x+W/2)*zoom;ty=ch/2-(p.y+H/2)*zoom;redraw();}
-function choose(id,move=true,open=true,remember=true){const p=people.get(id);if(!p)return;if(remember&&selected&&selected!==id)history.push(selected);selected=id;$('back').disabled=!history.length;$('location').textContent=p.name;if(move)center(p);const box=$('details');box.replaceChildren();if(p.photo){const im=add(box,'img');im.src=p.photo;im.alt=p.name;im.className='portrait';}else add(box,'div',initials(p.name),'portrait initials');add(box,'h2',p.name);const actions=add(box,'div',undefined,'person-actions');add(actions,'button',t.center,'primary').onclick=()=>{center(p);closePanel();};add(actions,'button',t.near).onclick=()=>{fit([p,...new Set(relatives.get(id).map(r=>people.get(r[0])))]);closePanel();};for(const [label,value] of [[t.born,p.born],[t.died,p.died],[t.place,p.place]])if(value){const f=add(box,'div',undefined,'fact');add(f,'small',label);add(f,'span',value);}if(relatives.get(id).length){add(box,'h3',t.family);const seen=new Set();for(const [other,type] of relatives.get(id)){const key=other+type;if(seen.has(key))continue;seen.add(key);const person=people.get(other),btn=add(box,'button',undefined,'relative');add(btn,'span',initials(person.name),'initials');const label=add(btn,'span',undefined,'row-text');add(label,'small',t[type]||type);add(label,'span',person.name);add(btn,'span','›','chevron');btn.onclick=()=>choose(other);}}if(p.notes){add(box,'h3',t.notes);add(box,'p',p.notes);}if((p.memories||[]).length){add(box,'h3',t.memories);for(const m of p.memories){add(box,'strong',m.title);add(box,'p',m.text);}}tab('person',open);box.parentElement.scrollTop=0;redraw();}
-const sorted=[...data.people].sort((a,b)=>a.name.localeCompare(b.name,en?'en':'ru'));
-function search(){const terms=$('search').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);const matches=sorted.filter(p=>terms.every(q=>searchText.get(p.id).includes(q)));$('results').replaceChildren();$('result-count').textContent=matches.length+' / '+data.people.length+' '+t.count;for(const p of matches.slice(0,resultLimit)){const b=add($('results'),'button',undefined,p.id===selected?'active':'');add(b,'span',initials(p.name),'initials');const text=add(b,'span',undefined,'row-text');add(text,'span',p.name);add(text,'small',[p.born,p.died].filter(Boolean).join(' — ')||p.place);add(b,'span','›','chevron');b.onclick=()=>choose(p.id);}if(!matches.length)add($('results'),'p',t.empty,'empty');if(matches.length>resultLimit)add($('results'),'button',t.more).onclick=()=>{resultLimit+=80;search();};}
-function scale(f,x=cw/2,y=ch/2){const next=Math.max(.0001,Math.min(3,zoom*f));tx=x-(x-tx)*next/zoom;ty=y-(y-ty)*next/zoom;zoom=next;redraw();}
-canvas.addEventListener('wheel',e=>{e.preventDefault();const b=canvas.getBoundingClientRect();scale(Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.003),e.clientX-b.left,e.clientY-b.top);},{passive:false});
-const pointers=new Map();let gesture=null,clickStart=null,moved=false;
-function gestureState(){const a=[...pointers.values()];return a.length>1?{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}:a.length?{...a[0],d:0}:null;}
-canvas.onpointerdown=e=>{if(e.button!==0)return;canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});gesture=gestureState();if(pointers.size===1){clickStart={x:e.clientX,y:e.clientY};moved=false;}else moved=true;canvas.classList.add('dragging');};
-canvas.onpointermove=e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const next=gestureState();if(clickStart&&Math.hypot(e.clientX-clickStart.x,e.clientY-clickStart.y)>5)moved=true;if(gesture){tx+=next.x-gesture.x;ty+=next.y-gesture.y;if(next.d>0&&gesture.d>0){const b=canvas.getBoundingClientRect();scale(next.d/gesture.d,next.x-b.left,next.y-b.top);}redraw();}gesture=next;};
-function release(e,cancel){if(!pointers.has(e.pointerId))return;const click=!cancel&&!moved&&pointers.size===1;pointers.delete(e.pointerId);gesture=gestureState();if(!pointers.size)canvas.classList.remove('dragging');if(click){const b=canvas.getBoundingClientRect(),x=(e.clientX-b.left-tx)/zoom,y=(e.clientY-b.top-ty)/zoom;const p=[...data.people].reverse().find(p=>x>=p.x&&x<=p.x+W&&y>=p.y&&y<=p.y+H);if(p)choose(p.id,false);}if(cancel)moved=true;}
-canvas.onpointerup=e=>release(e,false);canvas.onpointercancel=e=>release(e,true);canvas.onlostpointercapture=e=>release(e,true);
-$('in').onclick=()=>scale(1.4);$('out').onclick=()=>scale(1/1.4);$('fit').onclick=()=>{fit();$('location').textContent=t.all;};$('root').onclick=()=>choose(people.has(data.root)?data.root:data.people[0]?.id,true,false);$('back').onclick=()=>{const id=history.pop();if(id)choose(id,true,false,false);};$('search').oninput=()=>{resultLimit=80;search();};$('tab-people').onclick=()=>{tab('people');search();};$('tab-person').onclick=()=>tab('person');$('mobile-people').onclick=()=>{tab('people');search();$('search').focus();};$('panel-close').onclick=closePanel;
-function help(open){$('help').hidden=!open;$('help-toggle').setAttribute('aria-expanded',open);} $('help-toggle').onclick=()=>help($('help').hidden);$('help-close').onclick=()=>help(false);
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){closePanel();help(false);return;}if(e.target.matches('input,textarea'))return;if(e.key==='/'){e.preventDefault();tab('people');$('search').focus();}if(e.target===canvas){if(e.key==='+'||e.key==='=')scale(1.3);if(e.key==='-')scale(1/1.3);if(e.key==='Home')fit();const offsets={ArrowLeft:[70,0],ArrowRight:[-70,0],ArrowUp:[0,70],ArrowDown:[0,-70]};if(offsets[e.key]){e.preventDefault();tx+=offsets[e.key][0];ty+=offsets[e.key][1];redraw();}}});
-function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),oldW=cw,oldH=ch;cw=r.width;ch=r.height;canvas.width=Math.round(cw*dpr);canvas.height=Math.round(ch*dpr);tx+=(cw-oldW)/2;ty+=(ch-oldH)/2;redraw();}new ResizeObserver(resize).observe(canvas);resize();search();if(data.people.length)choose(people.has(data.root)?data.root:data.people[0].id,true,false);else{add($('details'),'p',t.choose);$('location').textContent=t.title;redraw();}
-</script></body></html>
+
+const $ = id => document.getElementById(id);
+const data = JSON.parse($('tree-data').textContent);
+const labels = { en:{
+  title:'Family tree', tree:'Tree', linkMenu:'Relationships', settings:'Settings', download:'Download the app',
+  interface:'General', theme:'Theme', language:'Language', canvas:'Visuals', background:'Canvas background', cardDetails:'Hide card details', relationshipLines:'Relationship lines', lineShape:'Straight connections', lineOrigin:'From the middle of the couple', lineColor:'Line color', linksVisible:'Show relationship lines', reset:'Restore export settings',
+  lightDetail:'Light background', darkDetail:'Dark background', cleanDetail:'Neutral colors',
+  languagePicker:'Choose a language or use the browser language', automatic:'Automatic', browserLanguage:'Use browser language', russianInterface:'Russian interface', englishInterface:'English interface', cancel:'Cancel',
+  backgroundPicker:'Choose the background of the tree', lineColorPicker:'Choose how connections are colored',
+  gridDetail:'Grid on the canvas', guidesDetail:'Horizontal lines for generations', cardDetailsDetail:'Less text on cards', shapeDetail:'Right angles instead of curves', originDetail:'One line to children from the couple', linksDetail:'Connections between cards',
+  light:'Light', dark:'Dark', clean:'Clean', standard:'Standard', paper:'Paper', blueprint:'Blueprint', deepBlueprint:'Deep blue blueprint', garden:'Garden', botanical:'Botanical', smart:'Curved', orthogonal:'Right angles', centered:'From the middle of the couple', individual:'From each parent', original:'Exported style', mono:'Single color',
+  branch:'Highlight a branch', ancestors:'Ancestors', descendants:'Descendants',
+  ancestorsDetail:'Parents and earlier generations', descendantsDetail:'Children and later generations', nearDetail:'Immediate relatives of the selected person',
+  allDetail:'Fit everyone on screen', rootDetail:'Go to the starting card', enabled:'On', disabled:'Off',
+  grid:'Grid', guidesLabel:'Generation lines', clearBranch:'Clear branch highlight', selectedCard:'Go to selected',
+  noRelatives:'No linked relatives', personCount:'person', people:'People', person:'Card', search:'Find a person', placeholder:'Name, place or year',
+  all:'Whole tree', root:'Starting person', count:'People', links:'Relationships',
+  empty:'No people match your search.', emptyTree:'This tree is empty.', unnamed:'Unnamed person',
+  born:'Birth', died:'Death', place:'Birthplace', maiden:'Maiden name', fullName:'Full name', notes:'Life story',
+  parents:'Parents', children:'Children', partners:'Partners', siblings:'Siblings', parent:'Parent', child:'Child', partner:'Partner', sibling:'Sibling', familyLink:'Family link',
+  married:'Married', engaged:'Engaged', divorced:'Former spouses', separated:'Former partners',
+  living:'Living', deceased:'Deceased', unknown:'Status unknown', center:'Find on tree',
+  near:'Close relatives', familyAction:'Highlight relatives', help:'How to explore the tree', close:'Close', more:'Show more', zoomIn:'Zoom in', zoomOut:'Zoom out',
+  personCard:'Person card', profile:'Profile', biography:'General', photo:'Profile photo', memory:'Memory', noMemories:'No memories have been added.',
+  helpMove:'Move and zoom', helpMoveDetail:'Drag the canvas with a finger or mouse. Pinch, scroll the mouse wheel, or use + and − to zoom. Choose “Whole tree” to fit everyone on screen.',
+  helpFind:'Find a person', helpFindDetail:'Open “People” or tap the magnifying glass. Search by name, place or year. Tap a result for the person’s profile, memories and relationships.',
+  helpBranch:'Explore relatives', helpBranchDetail:'Select a person, then open “Tree” to highlight ancestors, descendants or close relatives. Open “Relationships” to follow individual links.',
+  helpSettings:'Change the view', helpSettingsDetail:'Open “Settings” to choose the language, theme, background, grid and connections.',
+  offline:'You can open this HTML file without an internet connection.'
+}, ru:{
+  title:'Семейное древо', tree:'Дерево', linkMenu:'Связи', settings:'Параметры', download:'Скачать приложение',
+  interface:'Основное', theme:'Тема', language:'Язык', canvas:'Визуал', background:'Фон полотна', cardDetails:'Скрыть детали карточек', relationshipLines:'Линии связей', lineShape:'Ровные связи', lineOrigin:'От середины пары', lineColor:'Цвет линий', linksVisible:'Показывать линии связей', reset:'Вернуть настройки экспорта',
+  lightDetail:'Светлый фон', darkDetail:'Тёмный фон', cleanDetail:'Нейтральные цвета',
+  languagePicker:'Выберите язык или используйте язык браузера', automatic:'Автоматически', browserLanguage:'Использовать язык браузера', russianInterface:'Интерфейс на русском языке', englishInterface:'Интерфейс на английском языке', cancel:'Отмена',
+  backgroundPicker:'Выберите фон для дерева', lineColorPicker:'Выберите окраску связей',
+  gridDetail:'Сетка на полотне дерева', guidesDetail:'Горизонтальные линии уровней', cardDetailsDetail:'Меньше текста на карточках', shapeDetail:'Прямые углы вместо кривых', originDetail:'Линия к детям от центра пары', linksDetail:'Линии между карточками',
+  light:'Светлая', dark:'Тёмная', clean:'Чистая', standard:'Обычный', paper:'Бумажный', blueprint:'Чертёж', deepBlueprint:'Синий чертёж', garden:'Салатовый', botanical:'Растительный', smart:'Кривые', orthogonal:'Под прямым углом', centered:'От середины пары', individual:'От каждого родителя', original:'Как в экспорте', mono:'Одноцветные',
+  branch:'Подсветка ветки', ancestors:'Предки', descendants:'Потомки',
+  ancestorsDetail:'Родители и предыдущие поколения', descendantsDetail:'Дети и следующие поколения', nearDetail:'Ближайшие родственники выбранного человека',
+  allDetail:'Показать всех на экране', rootDetail:'Перейти к первой карточке дерева', enabled:'Включены', disabled:'Выключены',
+  grid:'Сетка', guidesLabel:'Линии поколений', clearBranch:'Снять подсветку ветки', selectedCard:'К выбранной карточке',
+  noRelatives:'Связанные родственники не указаны', personCount:'человек', people:'Люди', person:'Карточка', search:'Найти человека', placeholder:'Имя, место или год',
+  all:'Всё дерево', root:'К началу дерева', count:'Людей', links:'Связей',
+  empty:'По этому запросу никого не найдено.', emptyTree:'В дереве пока нет людей.', unnamed:'Без имени',
+  born:'Рождение', died:'Смерть', place:'Место рождения', maiden:'Девичья фамилия', fullName:'Полное имя', notes:'История жизни',
+  parents:'Родители', children:'Дети', partners:'Партнёры', siblings:'Братья и сёстры', parent:'Родитель', child:'Ребёнок', partner:'Партнёры', sibling:'Брат / сестра', familyLink:'Семейная связь',
+  married:'В браке', engaged:'Помолвлены', divorced:'Бывшие супруги', separated:'Не в отношениях',
+  living:'Жив', deceased:'Умер', unknown:'Статус неизвестен', center:'Найти на дереве',
+  near:'Близкие', familyAction:'Подсветить родных', help:'Как смотреть дерево', close:'Закрыть', more:'Показать ещё', zoomIn:'Увеличить', zoomOut:'Уменьшить',
+  personCard:'Карточка человека', profile:'Профиль', biography:'Основное', photo:'Фото профиля', memory:'Память', noMemories:'Записей пока нет.',
+  helpMove:'Перемещайтесь по дереву', helpMoveDetail:'Перетаскивайте полотно пальцем или мышью. Меняйте масштаб двумя пальцами, колёсиком или кнопками + и −. «Всё дерево» покажет всех на экране.',
+  helpFind:'Найдите человека', helpFindDetail:'Откройте «Люди» или нажмите на лупу. Введите имя, место или год. Нажмите на результат, чтобы открыть профиль, память и связи.',
+  helpBranch:'Посмотрите родственников', helpBranchDetail:'Выберите человека и откройте «Дерево», чтобы подсветить предков, потомков или близких. В «Связях» можно перейти к конкретному родственнику.',
+  helpSettings:'Настройте внешний вид', helpSettingsDetail:'Откройте «Параметры», чтобы изменить язык, тему, фон, сетку или линии связей.',
+  offline:'Этот HTML-файл можно открыть без интернета.'
+}};
+
+function setIcon(control,key) {
+  const source = data.icons?.[key] || (key === 'brand' ? data.icons?.launcher : '');
+  if (!source) return;
+  let icon = control.querySelector(':scope > .control-icon');
+  if (key === 'brand' || key === 'launcher') {
+    if (!icon) {
+      icon = document.createElement('img');
+      icon.className = 'control-icon';
+      icon.alt = '';
+      control.prepend(icon);
+    }
+    icon.src = source;
+  } else {
+    if (!icon) {
+      icon = document.createElement('span');
+      icon.className = 'control-icon icon-mask';
+      icon.setAttribute('aria-hidden','true');
+      control.prepend(icon);
+    }
+    icon.style.setProperty('--icon','url("'+source+'")');
+  }
+}
+
+for (const control of document.querySelectorAll('[data-icon]')) setIcon(control,control.dataset.icon);
+if (data.icons?.launcher) {
+  const icon = document.createElement('link');
+  icon.rel = 'icon';
+  icon.href = data.icons.launcher;
+  document.head.append(icon);
+}
+if ('FontFace' in window) {
+  for (const [weight,source] of Object.entries(data.fonts || {})) {
+    document.fonts.add(new FontFace('Noto Sans DS','url("'+source+'") format("woff")',{weight}));
+  }
+}
+const appearance = data.appearance;
+const W = appearance.width, H = appearance.height, grid = appearance.grid;
+const exportSettings = {
+  theme:appearance.theme, language:data.english ? 'en' : 'ru', background:appearance.canvas,
+  grid:appearance.gridVisible ?? (appearance.theme !== 'clean' && appearance.canvas !== 'canvas_background_botanical'),
+  guides:!!appearance.generationLines, cardDetails:!appearance.hideDetails,
+  shape:appearance.orthogonal ? 'orthogonal' : 'smart', origin:appearance.centered ? 'centered' : 'individual',
+  lineColor:'original', links:true
+};
+const settingOptions = {
+  theme:{light:'light',dark:'dark',clean:'clean'},
+  language:{auto:'automatic',ru:'Русский',en:'English'},
+  background:{standard:'standard',canvas_background_paper:'paper',canvas_background_blueprint:'blueprint',
+    canvas_background_deep_blueprint:'deepBlueprint',canvas_background_garden:'garden',canvas_background_botanical:'botanical'},
+  shape:{smart:'smart',orthogonal:'orthogonal'},
+  origin:{centered:'centered',individual:'individual'},
+  lineColor:{original:'original',mono:'mono'}
+};
+const pickerSettings = {
+  language:['language-row','language','languagePicker','language'],
+  background:['background-row','background','backgroundPicker','palette'],
+  lineColor:['line-color-row','lineColor','lineColorPicker','links']
+};
+const switchSettings = {
+  grid:['grid-switch',true,false], guides:['guides-switch',true,false], cardDetails:['card-details-switch',false,true],
+  shape:['shape-switch','orthogonal','smart'], origin:['origin-switch','centered','individual'], links:['links-switch',true,false]
+};
+const settingsKey = 'family-tree-ds:view:'+location.pathname;
+let settings = {...exportSettings};
+try {
+  const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}') || {};
+  for (const [key,values] of Object.entries(settingOptions)) {
+    if (Object.prototype.hasOwnProperty.call(values,saved[key])) settings[key] = saved[key];
+  }
+  for (const key of Object.keys(switchSettings)) {
+    if (typeof exportSettings[key] === 'boolean' && typeof saved[key] === 'boolean') settings[key] = saved[key];
+  }
+} catch (_) {
+  // Some browsers block storage for local files. The current page remains configurable.
+}
+let t, number, activeLanguage, gridColor, blueprint;
+const sections = {
+  tree:['tree-options','tree'], person:['details','person'], people:['directory','people'],
+  links:['relationship-list','linkMenu'], settings:['view-options','settings']
+};
+const navigationModes = Object.keys(sections);
+const wideLayout = matchMedia('(min-width:920px) and (min-aspect-ratio:1/1)');
+
+function resolvedLanguage() {
+  if (settings.language !== 'auto') return settings.language;
+  return navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
+function applyLocale() {
+  activeLanguage = resolvedLanguage();
+  t = labels[activeLanguage];
+  number = new Intl.NumberFormat(activeLanguage);
+  document.documentElement.lang = activeLanguage;
+  document.title = t.title + ' · Family Tree DS';
+  for (const mode of navigationModes) {
+    const button = $('tab-'+mode), label = t[sections[mode][1]];
+    const text = button.querySelector('span:not(.control-icon)');
+    if (text) text.textContent = label;
+    button.setAttribute('aria-label',label);
+    button.title = label;
+  }
+  for (const element of document.querySelectorAll('[data-copy]')) {
+    element.textContent = t[element.dataset.copy];
+  }
+  for (const [id, key] of Object.entries({
+    'viewer-title':'title', 'search-label':'search', 'grid-label':'grid', 'guides-label':'guidesLabel',
+    'interface-label':'interface', 'theme-label':'theme', 'language-label':'language', 'canvas-label':'canvas',
+    'background-label':'background', 'card-details-label':'cardDetails', 'line-label':'relationshipLines',
+    'shape-label':'lineShape', 'origin-label':'lineOrigin', 'line-color-label':'lineColor',
+    'links-label':'linksVisible', 'reset-settings':'reset', 'picker-cancel':'cancel',
+    'theme-light-label':'light', 'theme-dark-label':'dark', 'theme-clean-label':'clean',
+    'theme-light-detail':'lightDetail', 'theme-dark-detail':'darkDetail', 'theme-clean-detail':'cleanDetail',
+    'grid-detail':'gridDetail', 'guides-detail':'guidesDetail', 'card-details-detail':'cardDetailsDetail',
+    'shape-detail':'shapeDetail', 'origin-detail':'originDetail', 'links-detail':'linksDetail'
+  })) $(id).textContent = t[key];
+  $('download-app').querySelector('span:not(.control-icon)').textContent = t.download;
+  for (const [id, key] of Object.entries({
+    tree:'title', fit:'all',
+    in:'zoomIn', out:'zoomOut', 'panel-close':'close', 'branch-clear':'clearBranch',
+    'quick-profile':'person', 'quick-search':'search'
+  })) {
+    const control = $(id), text = control.querySelector('span:not(.control-icon)');
+    if (text && id !== 'branch-clear') text.textContent = t[key];
+    control.setAttribute('aria-label',t[key]);
+    control.title = t[key];
+  }
+  $('help-open').setAttribute('aria-label',t.help);
+  $('help-open').title = t.help;
+  $('search').placeholder = t.placeholder;
+  $('stats').textContent = new Intl.PluralRules(activeLanguage).select(data.people.length) === 'one'
+    ? number.format(data.people.length)+' '+t.personCount
+    : t.count+' '+number.format(data.people.length);
+  $('stats').textContent += ' · '+t.links+' '+number.format(data.links.length);
+  for (const p of people.values()) p.name = p.displayName || t.unnamed;
+  sorted = [...people.values()].sort((a,b) => a.name.localeCompare(b.name,activeLanguage));
+  searchText = new Map(sorted.map(p => [p.id,fold([p.name,p.fullName,p.maidenName,p.place,p.born,p.died].join(' '))]));
+  syncRelatives();
+  if (selected) {
+    $('selection').textContent = selected.name;
+    $('selected-card-name').textContent = selected.name;
+    renderProfile(selected);
+  } else if (!root) {
+    $('details').replaceChildren();
+    add($('details'),'p',t.emptyTree,'empty');
+    $('selection').textContent = t.emptyTree;
+  }
+  updatePanelTitle();
+  if (panelMode === 'people') search();
+  if (panelMode === 'links') showRelations();
+  updateBranch();
+}
+
+function applySettings(save = true) {
+  if (activeLanguage !== resolvedLanguage()) applyLocale();
+  document.documentElement.dataset.theme = settings.theme;
+  $('map').dataset.canvas = settings.background;
+  gridColor = getComputedStyle($('map')).getPropertyValue('--grid').trim();
+  blueprint = ['canvas_background_blueprint','canvas_background_deep_blueprint'].includes(settings.background);
+  for (const [key,[id,on]] of Object.entries(switchSettings)) $(id).checked = settings[key] === on;
+  $('tree-guides').setAttribute('aria-pressed',settings.guides);
+  $('tree-guides-state').textContent = settings.guides ? t.enabled : t.disabled;
+  for (const button of document.querySelectorAll('[data-theme-choice]')) {
+    button.setAttribute('aria-pressed',button.dataset.themeChoice === settings.theme);
+  }
+  $('language-label').textContent = t.language+' · '+optionText('language',settings.language);
+  $('language-detail').textContent = t.languagePicker;
+  $('background-detail').textContent = optionText('background',settings.background);
+  $('line-color-detail').textContent = optionText('lineColor',settings.lineColor);
+  setIcon($('grid-switch').parentElement.querySelector('.parameter-icon'),settings.grid ? 'grid' : 'grid-off');
+  setIcon($('card-details-switch').parentElement.querySelector('.parameter-icon'),settings.cardDetails ? 'eye' : 'eye-off');
+  if (save) {
+    try { localStorage.setItem(settingsKey,JSON.stringify(settings)); } catch (_) {}
+  }
+  redraw();
+}
+
+// Life status glyphs use the same 64-unit coordinate space as the app.
+const glyphs = {
+  heart:['M32 55C27 50 6 35 6 21S24 4 32 17C40 4 58 6 58 21S37 50 32 55Z'],
+  leaves:['M27 55C8 44 7 18 14 6C31 9 37 30 27 55ZM31 58C28 35 43 19 58 14C64 43 49 60 31 58Z'],
+  leaf:['M12 53C0 25 18 8 56 6C59 36 40 57 20 53C27 36 36 26 43 20C26 28 17 41 12 53Z'],
+  'leaf-outline':['','M12 50C1 25 22 14 56 6C63 43 42 60 17 52M10 60Q22 34 40 27'],
+  sprout:['M31 45C8 41 5 20 5 12C27 12 38 27 31 45ZM33 45C56 41 59 20 59 12C37 12 26 27 33 45Z','M32 39V60'],
+  tree:['M30 60V43C6 48 3 27 14 23C9 14 19 6 26 12C27 0 43 3 43 15C55 10 60 23 52 27C63 34 55 49 36 43V60Z'],
+  sun:['M46 32A14 14 0 1 0 18 32A14 14 0 1 0 46 32Z','M32 4v7m0 42v7M4 32h7m42 0h7M12 12l5 5m30 30 5 5m0-40-5 5M17 47l-5 5'],
+  sunrise:['M18 34A14 14 0 0 1 46 34Z','M6 39H58M11 49H53M32 5v6M13 13l5 5m28 0 5-5'],
+  pulse:['','M3 34H18L25 9L36 55L44 29H61'],
+  lotus:['M23 53C10 48 6 34 5 21C16 23 20 31 21 42ZM32 54C23 42 22 22 32 8C42 22 41 42 32 54ZM41 53C54 48 58 34 59 21C48 23 44 31 43 42Z'],
+  infinity:['','M32 32C14 5 2 19 4 33C7 53 23 45 32 32C49 5 62 19 60 33C57 53 41 45 32 32Z'],
+  candle:['M32 0C35 7 44 13 40 20C36 27 25 27 24 19C22 12 29 7 32 0ZM22 32H42V59H22Z','M16 59H48'],
+  ribbon:['M21 6C26 1 40 1 44 9C53 25 36 40 20 61L9 50C22 36 42 16 35 12C30 9 24 15 28 22L55 50L44 61C31 45 11 25 21 6Z'],
+  moon:['M50 49A27 27 0 1 1 27 5A24 24 0 0 0 50 49Z'],
+  flower:['M1 46A7 7 0 0 1 15 46A7 7 0 0 1 1 46Z','M15 59V24C15 3 43 0 43 25M34 25C37 17 50 17 54 29L60 38Q50 48 41 41L33 40Q28 32 34 25Z'],
+  hourglass:['M21 15H43L32 27ZM21 51H43L32 39Z','M14 6H50Q50 23 32 32Q50 41 50 58H14Q14 41 32 32Q14 23 14 6Z'],
+  'bare-tree':['','M32 59V6M32 38 10 23 6 13M18 29V13M32 27 22 5m10 33 20-14 6-12M46 28V10M32 19 43 3M32 48 12 41m20 7 21-8'],
+  cross:['M27 5H37V21H52V31H37V60H27V31H12V21H27Z'],
+  headstone:['M17 55V21A15 15 0 0 1 47 21V55ZM10 58H54V64H10Z'],
+  'headstone-cross':['M17 55V21A15 15 0 0 1 47 21V55ZM10 58H54V64H10ZM30 16V22H24V26H30V38H34V26H40V22H34V16Z'],
+  urn:['M19 6H45V12H19ZM18 18C5 23 17 44 22 52H42C47 44 59 23 46 18Z','M20 57H44'],
+  question:['M28 52A4 4 0 0 1 36 52A4 4 0 0 1 28 52Z','M21 17C21 4 45 4 45 18C45 26 32 28 32 38'],
+  dash:['','M17 32H47'],
+  ellipsis:['M10 32a6 6 0 1 0 12 0a6 6 0 1 0-12 0m16 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0m16 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0']
+};
+
+const people = new Map(data.people.map(p => [p.id, p]));
+const relatives = new Map(data.people.map(p => [p.id, []]));
+for (const p of people.values()) p.displayName = p.name.trim();
+function syncRelatives() {
+  for (const group of relatives.values()) group.length = 0;
+  for (const link of data.links) {
+    const type = link.type === 'family' ? 'familyLink' : link.type;
+    const label = type === 'partner' ? (t[link.status] || t.partner) : (t[type] || t.familyLink);
+    relatives.get(link.from).push({id:link.to, kind:type === 'parent' ? 'child' : type, label:type === 'parent' ? t.child : label});
+    relatives.get(link.to).push({id:link.from, kind:type, label});
+  }
+}
+const root = people.get(data.root) || data.people[0];
+const canvas = $('tree'), ctx = canvas.getContext('2d');
+let branch = null, panelMode = null, picked = false, profileTab = 'profile';
+let cw = 1, ch = 1, dpr = 1, zoom = 1, tx = 0, ty = 0, selected, scheduled = false, resultLimit = 80;
+
+function add(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+function initials(name) {
+  return name.split(/\s+/).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
+}
+
+function lifeLabel(p) {
+  if (activeLanguage === 'ru' && p.gender === 'female') {
+    if (p.lifeStatus === 'living') return 'Жива';
+    if (p.lifeStatus === 'deceased') return 'Умерла';
+  }
+  return t[p.lifeStatus] || t.unknown;
+}
+
+function badgeColor(p) {
+  return data.badges[p.lifeStatus].color;
+}
+
+function badgePaint(p) {
+  const color = badgeColor(p);
+  if (data.badges.style === 'plain') return {ink:color, fill:''};
+  if (data.badges.style === 'soft') {
+    return {ink:color, fill:colorInk(color) === '#fff' ? mix(color,'#ffffff',.82) : '#4d5e76'};
+  }
+  return {ink:colorInk(color), fill:color};
+}
+
+function profileGlyph(parent,p) {
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNamespace,'svg');
+  svg.setAttribute('viewBox','0 0 64 64');
+  for (const [i,d] of glyphs[data.badges[p.lifeStatus].icon].entries()) {
+    if (!d) continue;
+    const path = document.createElementNS(svgNamespace,'path');
+    path.setAttribute('d',d);
+    path.setAttribute('fill',i ? 'none' : 'currentColor');
+    path.setAttribute('fill-rule','evenodd');
+    if (i) {
+      path.setAttribute('stroke','currentColor');
+      path.setAttribute('stroke-width','6');
+      path.setAttribute('stroke-linecap','round');
+      path.setAttribute('stroke-linejoin','round');
+    }
+    svg.append(path);
+  }
+  parent.append(svg);
+}
+
+function portrait(parent, p, large = false) {
+  const avatar = add(parent, 'span', initials(p.name), large ? 'avatar large' : 'avatar');
+  if (large && p.color) {
+    avatar.style.setProperty('--avatar-color',p.color);
+    avatar.style.setProperty('--avatar-ink',colorInk(p.color));
+  }
+  avatar.setAttribute('aria-hidden', 'true');
+  if (p.photo) {
+    const img = add(avatar, 'img');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.style.visibility = 'hidden';
+    img.onload = () => {
+      const {side,x,y} = photoCrop(img,p);
+      img.style.width = img.naturalWidth/side*100+'%';
+      img.style.height = img.naturalHeight/side*100+'%';
+      img.style.left = -x/side*100+'%';
+      img.style.top = -y/side*100+'%';
+      img.style.visibility = 'visible';
+    };
+    img.src = p.photo;
+  }
+}
+
+function updatePanelTitle() {
+  const name = panelMode === 'person' && selected?.name;
+  $('profile-eyebrow').hidden = !name;
+  $('profile-handle').hidden = !name;
+  $('profile-footer').hidden = !name;
+  if (panelMode) $('panel-title').textContent = name || t[sections[panelMode][1]];
+}
+
+function panel(mode) {
+  panelMode = mode;
+  document.body.dataset.panel = mode || '';
+  $('panel').hidden = !mode;
+  $('panel').dataset.mode = mode || '';
+  for (const [name,[section]] of Object.entries(sections)) {
+    $(section).hidden = name !== mode;
+    $('tab-'+name).setAttribute('aria-expanded',name === mode);
+  }
+  updatePanelTitle();
+  $('panel-body').scrollTop = 0;
+  $('selection').hidden = !picked && !mode && !branch && !!selected;
+  if (mode === 'people') search();
+  if (mode === 'links') showRelations();
+  const rect = canvas.getBoundingClientRect();
+  const widthChanged = Math.abs(rect.width-cw) > 1;
+  if (widthChanged || Math.abs(rect.height-ch) > 1) resize();
+  if (widthChanged && wideLayout.matches) fit(branch ? [...branch.ids].map(id=>people.get(id)) : data.people);
+}
+
+function closePanel() {
+  panel(null);
+  canvas.focus({preventScroll:true});
+}
+
+function showRelations() {
+  const list = $('relationship-list');
+  list.replaceChildren();
+  if (!selected) {
+    add(list,'p',t.emptyTree,'empty');
+    return;
+  }
+  const current = personRow(list,selected,t.personCard);
+  current.onclick = () => { panel('person'); $('panel-title').focus(); };
+  renderRelationGroups(list,selected, id => { choose(id,true,false); $('panel-title').focus(); });
+}
+
+function renderRelationGroups(list, p, open) {
+  const connections = relatives.get(p.id);
+  if (!connections.length) add(list,'p',t.noRelatives,'empty');
+  for (const [kind,title] of [['parent',t.parents],['child',t.children],['partner',t.partners],['sibling',t.siblings],['familyLink',t.familyLink]]) {
+    const matches = connections.filter(relative => relative.kind === kind);
+    if (!matches.length) continue;
+    add(list,'h3',title,'section-label');
+    for (const {id,label} of matches) {
+      const relative = people.get(id);
+      const row = personRow(list,relative,kind === 'partner' ? label : lifeDates(relative));
+      row.onclick = () => open(id);
+    }
+  }
+}
+
+function highlight(mode) {
+  if (!selected) return;
+  const ids = new Set([selected.id]);
+  const queue = [selected.id];
+  for (let i=0; i<queue.length; i++) {
+    if (mode === 'near' && i>0) break;
+    for (const relative of relatives.get(queue[i])) {
+      if (mode === 'ancestors' && relative.kind !== 'parent') continue;
+      if (mode === 'descendants' && relative.kind !== 'child') continue;
+      if (ids.has(relative.id)) continue;
+      ids.add(relative.id);
+      queue.push(relative.id);
+    }
+  }
+  branch = {mode,ids};
+  updateBranch();
+  closePanel();
+  if (queue.length === 1) center(selected);
+  else fit(queue.map(id=>people.get(id)));
+}
+
+function updateBranch() {
+  $('branch-clear').hidden = !branch;
+  $('selection').hidden = !picked && !panelMode && !branch && !!selected;
+  if (branch) $('branch-clear').querySelector('span:not(.control-icon)').textContent = t[branch.mode]+' · '+number.format(branch.ids.size-1);
+  for (const mode of ['ancestors','descendants','near']) {
+    $(mode).setAttribute('aria-pressed',branch?.mode === mode);
+  }
+}
+
+function choose(id, move = true, open = true, highlightSelection = true) {
+  const p = people.get(id);
+  if (!p) return;
+  if (branch && !branch.ids.has(id)) {
+    branch = null;
+    updateBranch();
+  }
+  if (p !== selected || open) profileTab = 'profile';
+  selected = p;
+  picked = highlightSelection;
+  $('selection').hidden = !picked && !panelMode && !branch;
+  const connections = relatives.get(id);
+  $('ancestors').disabled = !connections.some(relative => relative.kind === 'parent');
+  $('descendants').disabled = !connections.some(relative => relative.kind === 'child');
+  $('near').disabled = !connections.length;
+  $('selection').textContent = p.name;
+  $('selection').title = p.name;
+  $('selected-card-name').textContent = p.name;
+  renderProfile(p);
+  updatePanelTitle();
+  if (open) panel('person');
+  else if (panelMode === 'links') showRelations();
+  if (move) center(p);
+  redraw();
+}
+
+function renderProfile(p) {
+  const box = $('details');
+  box.replaceChildren();
+  const tabs = add(box, 'div', '', 'profile-tabs');
+  tabs.setAttribute('role','tablist');
+  tabs.setAttribute('aria-label',t.personCard);
+  const pages = [
+    ['profile',t.profile,'profile',renderProfileFacts],
+    ['memory',t.memory+' · '+number.format(p.memories.length),'memory',renderMemories],
+    ['links',t.linkMenu,'links',renderProfileLinks]
+  ];
+  const content = add(box,'div');
+  content.id = 'profile-content';
+  content.setAttribute('role','tabpanel');
+  content.tabIndex = 0;
+  const buttons = pages.map(([key,label,icon]) => {
+    const button = add(tabs,'button',label);
+    button.id = 'profile-tab-'+key;
+    button.setAttribute('role','tab');
+    button.setAttribute('aria-controls',content.id);
+    setIcon(button,icon);
+    return button;
+  });
+  function selectPage(index, focus = false) {
+    const [key,,,render] = pages[index];
+    profileTab = key;
+    buttons.forEach((button,i) => {
+      button.setAttribute('aria-selected',i === index);
+      button.tabIndex = i === index ? 0 : -1;
+    });
+    content.setAttribute('aria-labelledby',buttons[index].id);
+    content.replaceChildren();
+    render(content,p);
+    if (focus) buttons[index].focus();
+  }
+  buttons.forEach((button,index) => {
+    button.onclick = () => selectPage(index);
+    button.onkeydown = event => {
+      const target = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:buttons.length-1}[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      selectPage((target+buttons.length)%buttons.length,true);
+    };
+  });
+  selectPage(pages.findIndex(([key]) => key === profileTab));
+}
+
+function renderProfileFacts(box,p) {
+  const profile = add(box,'div','','profile');
+  portrait(profile, p, true);
+  const heading = add(profile, 'div');
+  if (p.photo) add(heading,'h3',t.photo);
+  const dates = lifeDates(p);
+  if (dates) add(heading,'div',dates,'profile-dates');
+  const status = add(heading, 'span', '', 'status');
+  const icon = add(status, 'i');
+  icon.setAttribute('aria-hidden', 'true');
+  const paint = badgePaint(p);
+  icon.style.backgroundColor = paint.fill;
+  icon.style.color = paint.ink;
+  profileGlyph(icon,p);
+  add(status, 'span', lifeLabel(p));
+
+  const facts = [[t.fullName,p.fullName || p.name], [t.maiden,p.maidenName],
+    [t.born,p.born,'date'], [t.died,p.died,'date'], [t.place,p.place]];
+  const group = profileGroup(box,t.biography,'note');
+  const factsList = add(group,'dl');
+  for (const [label,value,style] of facts) {
+    if (!value) continue;
+    const row = add(factsList,'div','','fact');
+    if (style) row.classList.add(style);
+    add(row,'dt',label);
+    add(row,'dd',value);
+  }
+  if (p.notes) {
+    const notes = profileGroup(box,t.notes,'note');
+    add(notes,'p',p.notes);
+  }
+}
+
+function profileGroup(parent,label,icon) {
+  const group = add(parent,'section','','profile-group');
+  const heading = add(group,'h3');
+  setIcon(add(heading,'span','','profile-group-icon'),icon);
+  add(heading,'span',label);
+  return group;
+}
+
+function renderMemories(box,p) {
+  if (!p.memories.length) add(box,'p',t.noMemories,'empty');
+  for (const memory of p.memories) {
+    const entry = add(box,'article','','memory');
+    if (memory.title) add(entry,'strong',memory.title);
+    if (memory.date) {
+      const date = /^\d{10,15}$/.test(memory.date) ? new Date(Number(memory.date)) : null;
+      const validDate = date && Number.isFinite(date.getTime());
+      const displayDate = validDate ? new Intl.DateTimeFormat(activeLanguage,{dateStyle:'medium'}).format(date) : memory.date;
+      const stamp = add(entry,'time',displayDate);
+      if (validDate) stamp.dateTime = date.toISOString();
+    }
+    if (memory.text) add(entry,'p',memory.text);
+  }
+}
+
+function renderProfileLinks(box,p) {
+  if (relatives.get(p.id).length) menuAction(box,t.familyAction,'branch').onclick = () => highlight('near');
+  renderRelationGroups(box,p,id => { choose(id); $('panel-title').focus(); });
+}
+
+function menuAction(parent,label,icon) {
+  const button = add(parent,'button','','parameter-row');
+  add(add(button,'span','','parameter-copy'),'b',label);
+  setIcon(button,icon);
+  return button;
+}
+
+function personRow(parent, p, subtitle) {
+  const button = add(parent, 'button', '', 'row');
+  portrait(button, p);
+  const label = add(button, 'span', '', 'row-text');
+  add(label, 'span', p.name);
+  if (subtitle) add(label, 'small', subtitle);
+  setIcon(add(button,'span','','parameter-arrow'),'forward');
+  return button;
+}
+
+function fold(text) {
+  return text.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+let sorted = [], searchText = new Map();
+
+function search() {
+  const terms = fold($('search').value.trim()).split(/\s+/).filter(Boolean);
+  const matches = sorted.filter(p => terms.every(term => searchText.get(p.id).includes(term)));
+  const results = $('results');
+  results.replaceChildren();
+  $('result-count').textContent = number.format(matches.length) + ' / ' + number.format(sorted.length);
+  for (const p of matches.slice(0, resultLimit)) {
+    const button = personRow(results, p, [lifeDates(p),p.place].filter(Boolean).join(' · '));
+    if (p === selected) button.setAttribute('aria-current', 'true');
+    button.onclick = () => { choose(p.id); $('panel-title').focus(); };
+  }
+  if (!matches.length) add(results, 'p', sorted.length ? t.empty : t.emptyTree, 'empty');
+  if (matches.length > resultLimit) add(results, 'button', t.more).onclick = () => {
+    const firstNew = resultLimit;
+    resultLimit += 80;
+    search();
+    results.children[firstNew]?.focus();
+  };
+}
+
+function openSearch() {
+  panel('people');
+  $('search').focus();
+}
+
+function colorInk(hex) {
+  const channels = hex.slice(1,7).match(/../g).map(value => parseInt(value,16) / 255);
+  const [r,g,b] = channels.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .18 ? '#142024' : '#fff';
+}
+
+function mix(hex, target, amount) {
+  const base = parseInt(hex.slice(1), 16), tint = parseInt(target.slice(1), 16);
+  return '#' + [16,8,0].map(shift => Math.round(((base >> shift) & 255) * (1 - amount)
+    + ((tint >> shift) & 255) * amount).toString(16).padStart(2, '0')).join('');
+}
+
+function photoCrop(image,p) {
+  const {naturalWidth:width,naturalHeight:height} = image;
+  const side = Math.max(1,Math.min(width,height)/Math.min(8,Math.max(1,p.avatarScale)));
+  return {
+    side,
+    x:Math.max(0,Math.min(width-side,(width-side)/2-p.avatarX*side)),
+    y:Math.max(0,Math.min(height-side,(height-side)/2-p.avatarY*side))
+  };
+}
+
+function lifeDates(p) {
+  return p.born && p.died ? p.born + ' — ' + p.died : p.born || (p.died ? '† ' + p.died : '');
+}
+
+// Keep the drawing order when querying what is visible or which card was tapped.
+function sceneIndex(items, bounds) {
+  const cells = new Map(), wide = [];
+  const entries = items.map(item => ({item, bounds:bounds(item)}));
+  const cell = value => Math.max(-2147483648,Math.min(2147483647,Math.floor(value / 640)));
+  for (const [index, {bounds:[l,t,r,b]}] of entries.entries()) {
+    const x1 = cell(l), x2 = cell(r), y1 = cell(t), y2 = cell(b);
+    if ((x2-x1+1)*(y2-y1+1) > 64) {
+      wide.push(index);
+      continue;
+    }
+    for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) {
+      const key = x + ',' + y;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(index);
+    }
+  }
+  return (l,t,r,b) => {
+    const x1 = cell(l), x2 = cell(r), y1 = cell(t), y2 = cell(b);
+    let candidates = entries;
+    if ((x2-x1+1)*(y2-y1+1) <= 4096) {
+      const ids = new Set(wide);
+      for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) {
+        for (const i of cells.get(x+','+y) || []) ids.add(i);
+      }
+      candidates = [...ids].sort((a,b) => a-b).map(i => entries[i]);
+    }
+    return candidates.filter(({bounds:q}) => q[0]<=r && q[2]>=l && q[1]<=b && q[3]>=t).map(entry => entry.item);
+  };
+}
+
+function personBounds(p) {
+  return [p.x,p.y,p.x+W,p.y+H];
+}
+
+function treeBounds(list) {
+  const bounds = [Infinity,Infinity,-Infinity,-Infinity];
+  for (const p of list) {
+    bounds[0] = Math.min(bounds[0],p.x);
+    bounds[1] = Math.min(bounds[1],p.y);
+    bounds[2] = Math.max(bounds[2],p.x+W);
+    bounds[3] = Math.max(bounds[3],p.y+H);
+  }
+  return bounds;
+}
+
+const visibleCards = sceneIndex(data.people, personBounds);
+const tileSize = appearance.tileSize;
+const cardPadding = appearance.cardPadding;
+const sourceBounds = ({x,y,width,height}) => [x,y,x+width,y+height];
+const defaultRoute = exportSettings.shape+'-'+exportSettings.origin;
+const linkModes = new Map();
+for (const [mode,rawTiles] of Object.entries({[defaultRoute]:data.tiles,...data.linkVariants})) {
+  const sources = rawTiles.map(([x,y,src]) => ({x,y,width:tileSize,height:tileSize,src}));
+  linkModes.set(mode,sceneIndex(sources,sourceBounds));
+}
+function visibleTiles(...viewport) {
+  if (!settings.links) return [];
+  const index = linkModes.get(settings.shape+'-'+settings.origin) || linkModes.get(defaultRoute);
+  return index(...viewport);
+}
+const cardSources = data.people.map(p => ({
+  x:p.x-cardPadding, y:p.y-cardPadding, width:W+2*cardPadding, height:H+2*cardPadding, src:p.card, person:p
+})).filter(item => item.src);
+const detailsHeight = appearance.detailsHeight;
+const cardLabels = new Map(cardSources.map(({person:p}) => [
+  p.id, Object.fromEntries(Object.entries(p.cardDetails || {}).map(([language,src]) => [
+    language,{x:p.x,y:p.y+H-detailsHeight,width:W,height:detailsHeight,src,person:p}
+  ]))
+]));
+const visibleCardArt = sceneIndex(cardSources, sourceBounds);
+const generationRows = [...new Set(data.people.map(p => Math.round((p.y+H)/grid)*grid))];
+const visibleGenerations = sceneIndex(generationRows, y => [0,y,0,y]);
+const previews = new Map(), details = new Map(), pending = new Set();
+let queue = [], activeDecodes = 0;
+
+function decodeArtwork() {
+  while (queue.length && activeDecodes < 4) {
+    const [item, detail] = queue.shift();
+    const cache = detail ? details : previews;
+    if (cache.has(item) || pending.has(item)) continue;
+    pending.add(item);
+    activeDecodes++;
+    const image = new Image();
+    function finished(bitmap) {
+      cache.set(item,bitmap);
+      if (detail && details.size > 160) {
+        const oldest = details.keys().next().value;
+        details.get(oldest)?.close?.();
+        details.delete(oldest);
+      }
+      pending.delete(item);
+      activeDecodes--;
+      redraw();
+      decodeArtwork();
+    }
+    image.onerror = () => finished(null);
+    image.onload = async () => {
+      const width = item.person ? 88 : 112, height = Math.round(width*item.height/item.width);
+      try {
+        const bitmap = detail ? await createImageBitmap(image) : await createImageBitmap(image,{
+          resizeWidth:width,resizeHeight:height,resizeQuality:'high'
+        });
+        finished(bitmap);
+      } catch (_) {
+        if (detail) finished(image);
+        else {
+          const thumbnail = document.createElement('canvas');
+          thumbnail.width = width; thumbnail.height = height;
+          thumbnail.getContext('2d').drawImage(image,0,0,width,height);
+          finished(thumbnail);
+        }
+      }
+    };
+    image.src = item.src;
+  }
+}
+
+const monochromeLayer = document.createElement('canvas');
+const monochromeContext = monochromeLayer.getContext('2d');
+
+function drawArtworkItem(target,item,useDetail) {
+  const cache = useDetail ? details : previews;
+  const bitmap = cache.get(item) || previews.get(item) || details.get(item);
+  if (bitmap) {
+    target.globalAlpha = !branch ? 1 : item.person ? (branch.ids.has(item.person.id) ? 1 : .2) : .48;
+    const x = Math.round((item.x*zoom+tx)*dpr);
+    const y = Math.round((item.y*zoom+ty)*dpr);
+    const right = Math.round(((item.x+item.width)*zoom+tx)*dpr);
+    const bottom = Math.round(((item.y+item.height)*zoom+ty)*dpr);
+    target.drawImage(bitmap,x,y,right-x,bottom-y);
+  }
+  if (!cache.has(item) && !pending.has(item)) queue.push([item,useDetail]);
+  if (useDetail && cache.has(item)) {
+    const cached = cache.get(item);
+    cache.delete(item);
+    cache.set(item,cached);
+  }
+}
+
+function darkBackground(options) {
+  return options.theme === 'dark' || options.background === 'canvas_background_deep_blueprint';
+}
+
+function drawArtwork(viewport) {
+  const tiles = visibleTiles(...viewport), cards = visibleCardArt(...viewport);
+  const useDetail = zoom*dpr >= .32 && tiles.length+cards.length <= 140;
+  const monochrome = settings.lineColor === 'mono' && tiles.length;
+  const target = monochrome ? monochromeContext : ctx;
+  queue = [];
+  if (monochrome) {
+    if (monochromeLayer.width !== canvas.width) monochromeLayer.width = canvas.width;
+    if (monochromeLayer.height !== canvas.height) monochromeLayer.height = canvas.height;
+    target.globalCompositeOperation = 'source-over';
+    target.clearRect(0,0,canvas.width,canvas.height);
+  } else if (darkBackground(settings) !== darkBackground(exportSettings)) {
+    ctx.filter = darkBackground(settings) ? 'brightness(1.6)' : 'brightness(.66)';
+  }
+  for (const tile of tiles) drawArtworkItem(target,tile,useDetail);
+  target.globalAlpha = 1;
+  if (monochrome) {
+    target.globalCompositeOperation = 'source-in';
+    target.fillStyle = darkBackground(settings) ? '#b5ccd6' : '#47606b';
+    target.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(monochromeLayer,0,0);
+  }
+  ctx.filter = 'none';
+  for (const card of cards) {
+    drawArtworkItem(ctx,card,useDetail);
+    if (settings.cardDetails) {
+      const sources = cardLabels.get(card.person.id);
+      const strip = sources[activeLanguage] || sources.ru;
+      if (strip) drawArtworkItem(ctx,strip,useDetail);
+    }
+  }
+  ctx.globalAlpha = 1;
+  decodeArtwork();
+}
+
+function outline(p,color,pad) {
+  ctx.beginPath();
+  const x=p.x-pad,y=p.y-pad,w=W+2*pad,h=H+2*pad,r=8+pad;
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2/zoom,4);
+  ctx.stroke();
+}
+
+function redraw() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(draw);
+}
+
+function drawGrid() {
+  if (!settings.grid) return;
+  const cell = grid*zoom*(blueprint ? 2 : 1);
+  // At distant zoom levels keep fewer lines, still at world-grid multiples.
+  const step = cell*Math.max(1,2**Math.ceil(Math.log2(10/cell)));
+  const startX = (tx%step+step)%step, startY = (ty%step+step)%step;
+  ctx.strokeStyle = gridColor;
+  ctx.globalAlpha = .84;
+  ctx.lineWidth = 1/dpr;
+  ctx.beginPath();
+  for (let x=startX; x<cw; x+=step) {
+    const line = (Math.round(x*dpr)+.5)/dpr;
+    ctx.moveTo(line,0);
+    ctx.lineTo(line,ch);
+  }
+  for (let y=startY; y<ch; y+=step) {
+    const line = (Math.round(y*dpr)+.5)/dpr;
+    ctx.moveTo(0,line);
+    ctx.lineTo(cw,line);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawGuides() {
+  ctx.setLineDash([6,5]);
+  ctx.lineWidth = 1.5;
+  ctx.font = '650 12px system-ui';
+  for (const guide of data.guides) {
+    const position = guide.position*zoom+(guide.vertical ? tx : ty);
+    if (position < 0 || position > (guide.vertical ? cw : ch)) continue;
+    const color = /^#[0-9a-f]{6}$/i.test(guide.color) ? guide.color : '#2f7d75';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (guide.vertical) {
+      ctx.moveTo(position,0);
+      ctx.lineTo(position,ch);
+    } else {
+      ctx.moveTo(0,position);
+      ctx.lineTo(cw,position);
+    }
+    ctx.stroke();
+    if (guide.label) {
+      ctx.fillText(guide.label,guide.vertical ? position+7 : 8,guide.vertical ? 71 : position-7);
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+function draw() {
+  scheduled = false;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cw,ch);
+  drawGrid();
+  const top = -ty/zoom, bottom = (ch-ty)/zoom;
+  if (settings.guides && zoom >= .13) {
+    ctx.strokeStyle = gridColor+'78';
+    ctx.lineWidth = 1/dpr;
+    ctx.beginPath();
+    for (const row of visibleGenerations(0,top,0,bottom)) {
+      const y = (Math.round((row*zoom+ty)*dpr)+.5)/dpr;
+      ctx.moveTo(0,y);
+      ctx.lineTo(cw,y);
+    }
+    ctx.stroke();
+    drawGuides();
+  }
+  const margin = 70/zoom;
+  const viewport = [-tx/zoom-margin,top-margin,(cw-tx)/zoom+margin,bottom+margin];
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.imageSmoothingQuality = 'high';
+  drawArtwork(viewport);
+  ctx.setTransform(dpr*zoom,0,0,dpr*zoom,dpr*tx,dpr*ty);
+  if (picked && selected) outline(selected,settings.theme === 'clean' ? '#5f6b72' : '#087a73',3);
+  $('scale').value = zoom < .01 ? '<1%' : Math.round(zoom*100)+'%';
+}
+
+function fit(list = data.people) {
+  if (!list.length) return;
+  const [l,t,r,b] = treeBounds(list);
+  const [left,right] = wideLayout.matches ? [68,20] : [18,68];
+  const width = Math.max(24,cw-left-right);
+  zoom = Math.min(1.2,Math.max(1e-10,Math.min(width/(r-l),Math.max(24,ch-158)/(b-t))));
+  tx = left+(width-(r-l)*zoom)/2-l*zoom;
+  ty = (ch-(b-t)*zoom)/2-t*zoom;
+  redraw();
+}
+
+function center(p, initial = false) {
+  const [left,right] = wideLayout.matches ? [68,20] : [18,68];
+  zoom = Math.min(Math.max(.93,Math.min(zoom,1.2)),Math.max(20,cw-left-right)/W,Math.max(20,ch-130)/H);
+  tx = (cw+left-right)/2-(p.x+W/2)*zoom;
+  ty = ch*(initial && cw < 600 ? .67 : .5)-(p.y+H/2)*zoom;
+  redraw();
+}
+
+function scale(factor,x=cw/2,y=ch/2) {
+  const next = Math.max(1e-10,Math.min(3,zoom*factor));
+  tx = x-(x-tx)*next/zoom;
+  ty = y-(y-ty)*next/zoom;
+  zoom = next;
+  redraw();
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  tx += (rect.width-cw)/2;
+  ty += (rect.height-ch)/2;
+  cw = Math.max(1,rect.width);
+  ch = Math.max(1,rect.height);
+  dpr = Math.min(window.devicePixelRatio || 1,3,4096/Math.max(cw,ch));
+  canvas.width = Math.round(cw*dpr);
+  canvas.height = Math.round(ch*dpr);
+  redraw();
+}
+
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? ch : 1);
+  scale(Math.exp(-Math.max(-180,Math.min(180,delta))*.003),event.clientX-rect.left,event.clientY-rect.top);
+}, {passive:false});
+
+const pointers = new Map();
+let gesture, start, moved, tapPoint;
+function touchCenter() {
+  const [first,second] = pointers.values();
+  if (!second) return first;
+  return {x:(first.x+second.x)/2,y:(first.y+second.y)/2,d:Math.hypot(first.x-second.x,first.y-second.y)};
+}
+canvas.onpointerdown = event => {
+  if (event.button !== 0) return;
+  tapPoint = null;
+  canvas.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  gesture = touchCenter();
+  if (pointers.size === 1) {
+    start = gesture;
+    moved = false;
+  } else moved = true;
+  canvas.classList.add('dragging');
+};
+canvas.onpointermove = event => {
+  if (!pointers.has(event.pointerId)) return;
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  const next = touchCenter();
+  if (Math.hypot(next.x-start.x,next.y-start.y)>5) moved = true;
+  tx += next.x-gesture.x;
+  ty += next.y-gesture.y;
+  if (next.d > 0 && gesture.d > 0) {
+    const rect = canvas.getBoundingClientRect();
+    scale(next.d/gesture.d,next.x-rect.left,next.y-rect.top);
+  } else redraw();
+  gesture = next;
+};
+
+function release(event,cancel) {
+  if (!pointers.has(event.pointerId)) return;
+  const click = !cancel && !moved && pointers.size === 1;
+  pointers.delete(event.pointerId);
+  gesture = touchCenter();
+  if (!pointers.size) canvas.classList.remove('dragging');
+  if (!click) return;
+  const rect = canvas.getBoundingClientRect();
+  tapPoint = {x:(event.clientX-rect.left-tx)/zoom, y:(event.clientY-rect.top-ty)/zoom};
+}
+canvas.onpointerup = event => release(event,false);
+canvas.onpointercancel = event => release(event,true);
+canvas.onlostpointercapture = event => release(event,true);
+canvas.onclick = () => {
+  if (!tapPoint) return;
+  const {x,y} = tapPoint;
+  tapPoint = null;
+  const matches = visibleCards(x,y,x,y);
+  if (!matches.length) {
+    if (panelMode) closePanel();
+    return;
+  }
+  const person = matches[matches.length-1];
+  const menuSize = appearance.compact ? 23 : 28;
+  const menu = x >= person.x+W-7-menuSize && x <= person.x+W-7 &&
+    y >= person.y+7 && y <= person.y+7+menuSize;
+  choose(person.id,false,menu);
+  if (menu) $('panel-close').focus();
+};
+
+function fitAll() {
+  closePanel();
+  branch = null;
+  updateBranch();
+  fit();
+}
+$('in').onclick = () => scale(1.2);
+$('out').onclick = () => scale(1/1.2);
+$('fit').onclick = $('show-all').onclick = fitAll;
+$('root').onclick = () => {
+  if (!root) return;
+  closePanel();
+  branch = null;
+  updateBranch();
+  choose(root.id,true,false);
+};
+$('show-selected').onclick = () => {
+  if (!selected) return;
+  closePanel();
+  picked = true;
+  $('selection').hidden = false;
+  center(selected);
+};
+for (const mode of ['ancestors','descendants','near']) $(mode).onclick = () => highlight(mode);
+$('branch-clear').onclick = fitAll;
+function changeSetting(key,value) {
+  settings[key] = value;
+  applySettings();
+}
+
+function optionText(key,value) {
+  const label = settingOptions[key][value];
+  return t[label] || label;
+}
+
+function openSettingPicker(key) {
+  const [,title,detail,icon] = pickerSettings[key];
+  const dialog = $('setting-picker');
+  const badge = $('picker-badge');
+  badge.replaceChildren();
+  if (key === 'language') badge.textContent = 'AЯ';
+  else setIcon(badge,icon);
+  $('picker-title').textContent = t[title];
+  $('picker-detail').textContent = t[detail];
+  const choices = $('picker-choices');
+  choices.replaceChildren();
+  for (const value of Object.keys(settingOptions[key])) {
+    const row = add(choices,'button','','parameter-row');
+    row.type = 'button';
+    row.dataset.value = value;
+    row.setAttribute('aria-pressed',value === settings[key]);
+    const mark = add(row,'span','','picker-choice-mark');
+    mark.setAttribute('aria-hidden','true');
+    if (key === 'language') mark.textContent = {auto:'A',ru:'РУ',en:'EN'}[value];
+    else setIcon(mark,icon);
+    const copy = add(row,'span','','parameter-copy');
+    add(copy,'b',optionText(key,value));
+    if (key === 'language') add(copy,'small',t[{auto:'browserLanguage',ru:'russianInterface',en:'englishInterface'}[value]]);
+    if (value === settings[key]) {
+      const selectedMark = add(row,'span','','parameter-arrow');
+      selectedMark.setAttribute('aria-hidden','true');
+      setIcon(selectedMark,'check');
+    }
+    row.onclick = () => {
+      dialog.close();
+      changeSetting(key,value);
+    };
+  }
+  dialog.showModal();
+  choices.querySelector('[aria-pressed="true"]')?.focus();
+}
+
+for (const button of document.querySelectorAll('[data-theme-choice]')) {
+  button.onclick = () => changeSetting('theme',button.dataset.themeChoice);
+}
+for (const [key,[id]] of Object.entries(pickerSettings)) $(id).onclick = () => openSettingPicker(key);
+$('picker-cancel').onclick = () => $('setting-picker').close();
+for (const [key,[id,on,off]] of Object.entries(switchSettings)) {
+  $(id).onchange = event => changeSetting(key,event.target.checked ? on : off);
+}
+$('reset-settings').onclick = () => { settings = {...exportSettings}; applySettings(); };
+$('search').oninput = () => {
+  resultLimit = 80;
+  $('panel-body').scrollTop = 0;
+  search();
+};
+for (const mode of navigationModes) {
+  $('tab-'+mode).onclick = () => {
+    if (panelMode === mode) closePanel();
+    else if (mode === 'people') openSearch();
+    else {
+      panel(mode);
+      $('panel-close').focus({preventScroll:true});
+    }
+  };
+}
+$('tree-guides').onclick = () => changeSetting('guides',!settings.guides);
+$('quick-search').onclick = openSearch;
+$('quick-profile').onclick = () => { panel('person'); $('panel-close').focus({preventScroll:true}); };
+$('panel-title').tabIndex = -1;
+$('panel-close').onclick = closePanel;
+$('profile-locate').onclick = () => { closePanel(); center(selected); };
+$('help-open').onclick = () => $('help').showModal();
+$('help-close').onclick = () => $('help').close();
+canvas.ondblclick = () => {
+  if (selected) panel('person');
+};
+
+window.addEventListener('keydown', event => {
+  if ($('help').open || $('setting-picker').open) return;
+  if (event.key === 'Escape' && panelMode) {
+    closePanel();
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input,textarea')) return;
+  if (event.key === '/') {
+    event.preventDefault();
+    openSearch();
+  }
+  if (event.target !== canvas) return;
+  const offsets = {ArrowLeft:[70,0],ArrowRight:[-70,0],ArrowUp:[0,70],ArrowDown:[0,-70]};
+  if (offsets[event.key]) {
+    event.preventDefault();
+    tx += offsets[event.key][0]; ty += offsets[event.key][1];
+    redraw();
+  }
+  if (event.key === '+' || event.key === '=') scale(1.35);
+  if (event.key === '-') scale(1/1.35);
+  if (event.key === 'Home') fitAll();
+});
+applySettings(false);
+resize();
+new ResizeObserver(resize).observe(canvas);
+if (root) {
+  fit();
+  const initial = people.get(data.selected) || root;
+  choose(initial.id,false,false,false);
+  if (zoom < .62) center(initial,true);
+} else {
+  for (const id of ['root','fit','in','out','show-all','show-selected','ancestors','descendants','near','quick-profile']) $(id).disabled = true;
+}
+</script>
+</body>
+</html>
