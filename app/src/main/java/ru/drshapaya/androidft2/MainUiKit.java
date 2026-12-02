@@ -137,7 +137,7 @@ final class MainUiKit {
         title.setTextSize(18);
         title.setTextColor(AppThemePalette.text(Color.rgb(28, 34, 38)));
         title.setTypeface(uiBold());
-        heading.addView(title, new LinearLayout.LayoutParams(-1, dp(25)));
+        heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         // An empty subtitle leaves the title alone, vertically centred next to the icon.
         if (subtitleText != null && !subtitleText.isEmpty()) {

@@ -137,13 +137,13 @@ final class MainActivityPeople {
         heading.setPadding(dp(12), 0, dp(6), 0);
         TextView title = text("Люди", 20, Color.rgb(28, 34, 38), true);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(title, new LinearLayout.LayoutParams(-1, dp(30)));
+        heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
         int count = activity.state == null ? 0 : activity.state.people.size();
         peopleSubtitle = text(peopleCountText(count), 10, Color.rgb(101, 113, 122), false);
         peopleSubtitle.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(peopleSubtitle, new LinearLayout.LayoutParams(-1, dp(22)));
-        header.addView(heading, new LinearLayout.LayoutParams(0, dp(54), 1));
-        menuColumn.addView(header, new LinearLayout.LayoutParams(-1, dp(68)));
+        heading.addView(peopleSubtitle, new LinearLayout.LayoutParams(-1, -2));
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        menuColumn.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout tabs = new LinearLayout(activity);
         tabs.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -362,7 +362,7 @@ final class MainActivityPeople {
         button.setPadding(dp(7), 0, dp(7), dp(2));
         button.setIncludeFontPadding(false);
         button.setTextSize(10);
-        button.setSingleLine(true);
+        UiSizing.singleLine(button, 8, 10);
         button.setGravity(Gravity.CENTER);
         button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
         button.setCompoundDrawablePadding(dp(5));

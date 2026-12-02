@@ -106,6 +106,12 @@ final class AppLanguage {
         return result;
     }
 
+    /** Remote/editorial prose must never be translated by substituting isolated fragments. */
+    static String exactText(Context context, String source) {
+        if (source == null) return "";
+        return isEnglish(context) ? translations(context).getOrDefault(source, source) : source;
+    }
+
     static String text(Context context, String source) {
         CharSequence translated = translate(context, source);
         return translated == null ? "" : translated.toString();

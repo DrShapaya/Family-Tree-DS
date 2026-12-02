@@ -62,20 +62,7 @@ final class MainActivityFiles {
         32_000_000L,
         64_000_000L
     };
-    private static final String[] PNG_QUALITY_NAMES = {
-        "Компактное",
-        "Обычное",
-        "Высокое",
-        "Очень высокое",
-        "Максимальное"
-    };
-    private static final String[] PNG_QUALITY_HINTS = {
-        "Для быстрого просмотра и отправки",
-        "Хороший баланс размера и чёткости",
-        "Для увеличения и просмотра деталей",
-        "Для больших экранов и печати",
-        "Предельная детализация, файл будет большим"
-    };
+    private static final String[] PNG_DETAIL_NAMES = {"Компактная", "Обычная", "Высокая", "Очень высокая", "Максимальная"};
     private static final float[] PNG_FONT_SCALES = {0.92f, 0.96f, 1.00f, 1.06f, 1.10f};
 
     private final MainActivity activity;
@@ -132,7 +119,7 @@ final class MainActivityFiles {
         }
     }
 
-    void openImport() { importPicker.open(); }
+    void openImport() { if (activity.requireEditingEnabled()) importPicker.open(); }
 
     boolean isImportInProgress() {
         return importing || (importConfirmation != null && importConfirmation.isShowing());
@@ -402,177 +389,146 @@ final class MainActivityFiles {
 
     void showPngSettings() {
         if (pngDialog != null) pngDialog.dismiss();
-        if (activity.state.people.isEmpty()) {
-            activity.toast("Добавьте людей в дерево перед экспортом");
-            return;
-        }
+        if (activity.state.people.isEmpty()) { activity.toast("Добавьте людей в дерево перед экспортом"); return; }
         TreeImageExport export = new TreeImageExport(activity);
-        Dialog dialog = settingsDialog("Экспорт PNG");
+        Dialog dialog = settingsDialog(shareExport ? "Отправить PNG" : "Сохранить PNG");
         LinearLayout shell = settingsShell(dialog);
         if (shell == null) { export.close(); return; }
         pngDialog = dialog;
+        boolean landscape = activity.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        LinearLayout workspace = new LinearLayout(activity);
+        workspace.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        shell.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout previewHost = new LinearLayout(activity);
+        previewHost.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout areaRow = new LinearLayout(activity);
+        areaRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView area = versionText("Всё дерево", 12, Color.rgb(83, 94, 103), false);
+        area.setTag("png.area");
+        areaRow.addView(area, new LinearLayout.LayoutParams(0, -2, 1));
+        Button reset = activity.actionButton("Сбросить рамку", null);
+        reset.setTag("png.reset");
+        reset.setTextSize(11);
+        reset.setTextColor(AppThemePalette.primary());
+        reset.setBackgroundColor(Color.TRANSPARENT);
+        reset.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
+        areaRow.addView(reset, new LinearLayout.LayoutParams(-2, -2));
+        previewHost.addView(areaRow, new LinearLayout.LayoutParams(-1, -2));
         ExportPreviewView preview = new ExportPreviewView(activity, export);
-        int previewHeight = Math.min(
-            activity.dp(315),
-            Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.3375f));
-        shell.addView(preview, new LinearLayout.LayoutParams(-1, previewHeight));
+        preview.setTag("png.preview");
+        int previewHeight = Math.min(activity.dp(240), Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.26f));
+        previewHost.addView(preview, landscape ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, previewHeight));
+        TextView hint = versionText("Потяните за угол рамки, чтобы выбрать область. Двумя пальцами — масштаб и перемещение.", 11, Color.rgb(101, 113, 122), false);
+        hint.setVisibility(landscape ? View.GONE : View.VISIBLE);
+        hint.setPadding(0, activity.dp(6), 0, activity.dp(10));
+        previewHost.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+        workspace.addView(previewHost, landscape ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(activity);
+        scroll.setTag("png.controls");
         scroll.setClipToPadding(false);
-        scroll.setPadding(0, activity.dp(7), 0, 0);
+        scroll.setPadding(landscape ? activity.dp(16) : 0, 0, 0, activity.dp(8));
         LinearLayout controls = new LinearLayout(activity);
         controls.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(controls);
-        TextView hint = versionText("Двумя пальцами — масштаб и перемещение предпросмотра.",
-            11, Color.rgb(83, 94, 103), false);
-        hint.setPadding(activity.dp(4), activity.dp(7), activity.dp(4), activity.dp(7));
-        controls.addView(hint, new LinearLayout.LayoutParams(-1, -2));
-        TextView resolution = versionText("", 11, Color.rgb(8, 122, 115), true);
-        resolution.setPadding(
-            activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
-        resolution.setMaxLines(4);
-        resolution.setGravity(Gravity.CENTER_VERTICAL);
-        resolution.setBackground(activity.panelBg(
-            Color.rgb(239, 249, 248), activity.dp(9), Color.rgb(194, 226, 222)));
-        Button reset = settingButton("Область изображения\nВсё дерево");
-        reset.setTextSize(11);
-        reset.setGravity(Gravity.CENTER);
-        reset.setPadding(activity.dp(8), 0, activity.dp(8), 0);
-        LinearLayout overview = new LinearLayout(activity);
-        overview.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams resolutionParams = new LinearLayout.LayoutParams(0, activity.dp(72), 1.45f);
-        resolutionParams.setMargins(0, activity.dp(8), activity.dp(6), activity.dp(8));
-        overview.addView(resolution, resolutionParams);
-        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(0, activity.dp(72), 1f);
-        resetParams.setMargins(activity.dp(6), activity.dp(8), 0, activity.dp(8));
-        overview.addView(reset, resetParams);
-        controls.addView(overview, new LinearLayout.LayoutParams(-1, activity.dp(88)));
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button save = activity.actionButton(shareExport ? "Отправить PNG" : "Сохранить PNG", null);
+        workspace.addView(scroll, landscape ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
+
+        TextView quality = versionText("", 13, Color.rgb(28, 34, 38), true);
+        quality.setTag("png.detail");
+        controls.addView(quality, new LinearLayout.LayoutParams(-1, -2));
+        SeekBar qualitySlider = new SeekBar(activity);
+        qualitySlider.setTag("png.detailSlider");
+        qualitySlider.setMax(PNG_DETAIL_NAMES.length - 1);
+        qualitySlider.setProgress(pendingPngQuality);
+        qualitySlider.setContentDescription(activity.tr("Детализация PNG"));
+        styleExportSlider(qualitySlider);
+        controls.addView(qualitySlider, new LinearLayout.LayoutParams(-1, activity.dp(48)));
+        TextView resolution = versionText("", 12, Color.rgb(83, 94, 103), false);
+        resolution.setTag("png.result");
+        resolution.setPadding(0, 0, 0, activity.dp(12));
+        controls.addView(resolution, new LinearLayout.LayoutParams(-1, -2));
+        Button save = activity.actionButton("Сохранить PNG", null);
+        save.setTag("png.save");
         save.setTextColor(Color.WHITE);
+        save.setTextSize(14);
+        save.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
         save.setBackground(activity.tealGradientBg(activity.dp(11)));
-        shell.addView(save, new LinearLayout.LayoutParams(-1, activity.dp(48)));
-        TextView cuts = versionText("", 12, Color.rgb(55, 77, 82), false);
-        preview.setOnError(error -> {
-            save.setEnabled(false);
-            activity.toast("Не удалось обновить предпросмотр");
-            DiagnosticsLogger.handled(activity,"export.preview",error);
-        });
+        shell.addView(save, new LinearLayout.LayoutParams(-1, -2));
         Runnable update = () -> {
             int q = pendingPngQuality;
             ExportLayout layout = export.layout(PNG_QUALITY_SCALES[q], PNG_QUALITY_MAX_PIXELS[q]);
-            boolean split = layout.columns * layout.rows > 1;
             int partCount = layout.columns * layout.rows;
-            boolean memoryLimited = PNG_QUALITY_MAX_PIXELS[q] > export.safePixelsPerBitmap;
-            resolution.setText("Разрешение: " + formatPixels(layout.width) + " × "
-                + formatPixels(layout.height) + " px\n"
-                + "Частей: " + partCount + "\n"
-                + "≈ " + formatBytes(estimatePngBytes(layout, export, split))
-                + (memoryLimited
-                    ? "\nЗащита памяти: до " + formatMegapixels(export.safePixelsPerBitmap)
-                        + " Мп на часть"
-                    : ""));
-            reset.setText("Область изображения\n" + (sameRect(export.crop, export.extent)
-                ? "Всё дерево"
-                : "Выбранная область"));
-            cuts.setText("Разрезы:\nПо вертикали — " + export.verticalCuts
-                + "\nПо горизонтали — " + export.horizontalCuts
-                + "\n" + layout.columns + " × " + layout.rows + " частей"
-                + (split ? "\nСохранение: ZIP" : "\nСохранение: один PNG"));
-            save.setText(split ? "Сохранить части PNG в ZIP" : "Сохранить PNG");
+            boolean split = partCount > 1;
+            ExportLayout requested = new ExportLayout(export.crop.width(), export.crop.height(),
+                PNG_QUALITY_SCALES[q], PNG_QUALITY_MAX_PIXELS[q], export.verticalCuts, export.horizontalCuts);
+            boolean memoryLimited = requested.width > layout.width || requested.height > layout.height;
+            quality.setText(activity.tr("Детализация") + " · " + activity.tr(PNG_DETAIL_NAMES[q]));
+            String result = formatPixels(layout.width) + " × " + formatPixels(layout.height) + " px\n"
+                + (split ? String.format(Locale.getDefault(), activity.tr("%d файлов PNG · ZIP"), partCount) : activity.tr("Один PNG"))
+                + " · ≈ " + formatBytes(estimatePngBytes(layout, export, split));
+            if (memoryLimited) result += "\n" + String.format(Locale.getDefault(), activity.tr("Защита памяти: до %s Мп на часть"), formatMegapixels(export.safePixelsPerBitmap));
+            LocalizedViews.setRaw(resolution, result);
+            boolean original = export.isDefaultCrop();
+            area.setText(original ? "Всё дерево" : "Выбрана часть дерева");
+            reset.setEnabled(!original);
+            reset.setAlpha(original ? 0.4f : 1f);
+            save.setText(split ? (shareExport ? "Отправить ZIP" : "Сохранить ZIP") : (shareExport ? "Отправить PNG" : "Сохранить PNG"));
             preview.invalidate();
         };
         Runnable refresh = () -> {
-            int q = pendingPngQuality;
             try {
-                preview.refresh(PNG_QUALITY_SCALES[q], PNG_QUALITY_MAX_PIXELS[q]);
-                save.setEnabled(true);
-                update.run();
-            }
-            catch (RuntimeException | OutOfMemoryError error) {
-                save.setEnabled(false);
-                activity.toast("Не удалось обновить предпросмотр. Уменьшите объём дерева.");
+                preview.refresh(PNG_QUALITY_SCALES[pendingPngQuality], PNG_QUALITY_MAX_PIXELS[pendingPngQuality]);
+                save.setEnabled(true); update.run();
+            } catch (RuntimeException | OutOfMemoryError error) {
+                save.setEnabled(false); activity.toast("Не удалось обновить предпросмотр. Уменьшите объём дерева.");
                 DiagnosticsLogger.handled(activity, "export.preview", error);
             }
         };
         preview.setOnCropChanged(update);
-        reset.setOnClickListener(v -> { export.resetCrop(); update.run(); });
-        controls.addView(exportCaption("Качество"));
-        TextView quality = versionText(
-            PNG_QUALITY_NAMES[pendingPngQuality] + " · " + PNG_QUALITY_HINTS[pendingPngQuality],
-            13, Color.rgb(28, 34, 38), true);
-        quality.setPadding(activity.dp(4), activity.dp(4), activity.dp(4), 0);
-        controls.addView(quality);
-        SeekBar qualitySlider = new SeekBar(activity);
-        qualitySlider.setMax(PNG_QUALITY_NAMES.length - 1);
-        qualitySlider.setProgress(pendingPngQuality);
-        qualitySlider.setContentDescription("Качество PNG");
+        preview.setOnError(error -> { save.setEnabled(false); activity.toast("Не удалось обновить предпросмотр"); });
+        reset.setOnClickListener(v -> { export.resetCrop(); preview.resetView(); update.run(); });
         qualitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                pendingPngQuality = progress;
-                quality.setText(PNG_QUALITY_NAMES[progress] + " · " + PNG_QUALITY_HINTS[progress]);
-                update.run();
-                preview.removeCallbacks(refresh);
-                preview.postDelayed(refresh, 120);
+                pendingPngQuality = progress; update.run();
+                preview.removeCallbacks(refresh); preview.postDelayed(refresh, 120);
             }
             public void onStartTrackingTouch(SeekBar bar) {}
             public void onStopTrackingTouch(SeekBar bar) {}
         });
-        styleExportSlider(qualitySlider);
-        controls.addView(magnetSlider(qualitySlider), new LinearLayout.LayoutParams(-1, activity.dp(44)));
 
-        TextView font = versionText("Размер шрифта: " + Math.round(export.fontScale * 100) + "%", 13, Color.rgb(28, 34, 38), false);
-        font.setPadding(activity.dp(4), activity.dp(4), activity.dp(4), 0);
-        controls.addView(font);
+        LinearLayout appearance = exportSection(controls, "Оформление");
+        RewardWallet wallet = new RewardWallet(activity);
+        appearance.addView(exportStyleStrip("Фон", backgroundChoices(wallet), () -> export.background, value -> export.background = value, refresh));
+        appearance.addView(exportStyleStrip("Декоративная рамка", frameChoices(wallet), () -> export.frame, value -> export.frame = value, refresh));
+        appearance.addView(exportToggle("Сетка", export.grid, value -> { export.grid = value; refresh.run(); }));
+        appearance.addView(exportToggle("Линии поколений", export.generations, value -> { export.generations = value; refresh.run(); }));
+        appearance.addView(exportToggle("Компактные карточки", export.compact, value -> { export.compact = value; refresh.run(); }));
+        appearance.addView(exportToggle("Ровные линии", export.straight, value -> { export.straight = value; refresh.run(); }));
+        appearance.addView(exportToggle("Детали карточек", export.details, value -> { export.details = value; refresh.run(); }));
+        LinearLayout typography = exportSection(controls, "Размер текста");
+        TextView font = versionText("", 13, Color.rgb(28, 34, 38), false);
+        Runnable fontLabel = () -> LocalizedViews.setRaw(font, activity.tr("Текст на карточках") + " · " + Math.round(export.fontScale * 100) + "%");
+        fontLabel.run(); typography.addView(font);
         SeekBar fontSlider = new SeekBar(activity);
-        fontSlider.setMax(PNG_FONT_SCALES.length - 1);
-        fontSlider.setProgress(nearestFontScaleIndex(export.fontScale));
-        fontSlider.setContentDescription("Размер шрифта от 92 до 110 процентов");
-        Runnable fontRefresh = refresh;
+        fontSlider.setTag("png.fontSlider");
+        fontSlider.setMax(PNG_FONT_SCALES.length - 1); fontSlider.setProgress(nearestFontScaleIndex(export.fontScale));
+        fontSlider.setContentDescription(activity.tr("Размер шрифта от 92 до 110 процентов"));
+        styleExportSlider(fontSlider);
+        typography.addView(fontSlider, new LinearLayout.LayoutParams(-1, activity.dp(48)));
         fontSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                export.fontScale = PNG_FONT_SCALES[progress];
-                font.setText("Размер шрифта: " + Math.round(export.fontScale * 100) + "%");
-                preview.removeCallbacks(fontRefresh);
-                preview.postDelayed(fontRefresh, 120);
+                export.fontScale = PNG_FONT_SCALES[progress]; fontLabel.run();
+                preview.removeCallbacks(refresh); preview.postDelayed(refresh, 120);
             }
             public void onStartTrackingTouch(SeekBar bar) {}
             public void onStopTrackingTouch(SeekBar bar) {}
         });
-        styleExportSlider(fontSlider);
-        controls.addView(magnetSlider(fontSlider), new LinearLayout.LayoutParams(-1, activity.dp(44)));
+        LinearLayout parts = exportSection(controls, "Разделить на части");
+        parts.addView(exportCounter("Столбцы", 6, () -> export.verticalCuts + 1, value -> { export.verticalCuts = value - 1; update.run(); }));
+        parts.addView(exportCounter("Строки", 4, () -> export.horizontalCuts + 1, value -> { export.horizontalCuts = value - 1; update.run(); }));
 
-        controls.addView(exportCaption("Разрезы"));
-        LinearLayout cutRow = new LinearLayout(activity);
-        cutRow.setGravity(Gravity.CENTER_VERTICAL);
-        ExportCutGrid cutGrid = new ExportCutGrid(activity, export, update);
-        cutRow.addView(cutGrid, new LinearLayout.LayoutParams(activity.dp(174), activity.dp(116)));
-        cuts.setPadding(activity.dp(16), 0, 0, 0);
-        cuts.setTextSize(12);
-        cuts.setTextColor(Color.rgb(55, 77, 82));
-        cutRow.addView(cuts, new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(cutRow);
-        RewardWallet wallet = new RewardWallet(activity);
-        controls.addView(exportStyleStrip(
-            "Фон PNG", backgroundChoices(wallet),
-            () -> export.background, value -> export.background = value, refresh));
-        LinearLayout toggleGrid = new LinearLayout(activity);
-        toggleGrid.setOrientation(LinearLayout.VERTICAL);
-        addExportToggleRow(toggleGrid,
-            exportToggle("Сетка", export.grid, value -> { export.grid = value; refresh.run(); }),
-            exportToggle("Линии поколений", export.generations, value -> { export.generations = value; refresh.run(); }));
-        addExportToggleRow(toggleGrid,
-            exportToggle("Компактные карточки", export.compact, value -> { export.compact = value; refresh.run(); }),
-            exportToggle("Ровные линии", export.straight, value -> { export.straight = value; refresh.run(); }));
-        addExportToggleRow(toggleGrid,
-            exportToggle("Детали карточек", export.details, value -> { export.details = value; refresh.run(); }),
-            null);
-        controls.addView(toggleGrid, new LinearLayout.LayoutParams(-1, -2));
-        controls.addView(exportStyleStrip(
-            "Рамка PNG/PDF", frameChoices(wallet),
-            () -> export.frame, value -> export.frame = value, refresh));
         boolean[] saving = {false};
         save.setOnClickListener(v -> {
-            preview.removeCallbacks(fontRefresh);
+            preview.removeCallbacks(refresh);
             export.apply();
             if (pendingImageExport != null) pendingImageExport.close();
             pendingImageExport = export;
@@ -580,28 +536,59 @@ final class MainActivityFiles {
             try {
                 openExport(split ? MainActivity.REQ_EXPORT_TILES : MainActivity.REQ_EXPORT_PNG,
                     split ? "application/zip" : "image/png", "family-tree-" + dateStamp() + (split ? ".zip" : ".png"));
-                saving[0] = true;
-                dialog.dismiss();
-            } catch (RuntimeException error) {
-                pendingImageExport = null;
-                activity.toast("Не удалось открыть выбор файла");
-            }
+                saving[0] = true; dialog.dismiss();
+            } catch (RuntimeException error) { pendingImageExport = null; activity.toast("Не удалось открыть выбор файла"); }
         });
         dialog.setOnDismissListener(ignored -> {
             if (pngDialog == dialog) pngDialog = null;
-            preview.removeCallbacks(fontRefresh);
-            preview.release();
+            preview.removeCallbacks(refresh); preview.release();
             if (!saving[0]) export.close();
         });
-        dialog.show();
-        configureSettingsDialog(dialog);
+        dialog.show(); configureSettingsDialog(dialog);
         android.graphics.Rect available = new android.graphics.Rect();
         activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(available);
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(
-            Math.min(activity.getResources().getDisplayMetrics().widthPixels - activity.dp(12), activity.dp(720)),
-            Math.max(1, available.height() - activity.dp(32)));
+            Math.min(activity.getResources().getDisplayMetrics().widthPixels - activity.dp(12), activity.dp(820)),
+            Math.max(1, available.height() - activity.dp(24)));
         preview.post(refresh);
     }
+
+    private LinearLayout exportSection(LinearLayout parent, String title) {
+        LinearLayout section = new LinearLayout(activity); section.setOrientation(LinearLayout.VERTICAL);
+        TextView header = versionText(activity.tr(title) + "  +", 13, Color.rgb(28, 34, 38), true);
+        header.setTag("png.section." + title); header.setMinHeight(activity.dp(52));
+        header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(0, activity.dp(10), 0, activity.dp(10));
+        header.setFocusable(true); header.setClickable(true);
+        LinearLayout body = new LinearLayout(activity); body.setOrientation(LinearLayout.VERTICAL); body.setVisibility(View.GONE);
+        header.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE; body.setVisibility(open ? View.VISIBLE : View.GONE);
+            header.setText(activity.tr(title) + (open ? "  −" : "  +"));
+        });
+        View divider = new View(activity); divider.setBackgroundColor(AppThemePalette.stroke(Color.rgb(217, 224, 229)));
+        section.addView(divider, new LinearLayout.LayoutParams(-1, activity.dp(1)));
+        section.addView(header, new LinearLayout.LayoutParams(-1, -2)); section.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(section, new LinearLayout.LayoutParams(-1, -2));
+        return body;
+    }
+
+    private View exportCounter(String label, int maximum, java.util.function.Supplier<Integer> value, java.util.function.Consumer<Integer> changed) {
+        LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(versionText(label, 13, Color.rgb(28, 34, 38), false), new LinearLayout.LayoutParams(0, -2, 1));
+        Button minus = activity.actionButton("−", null), plus = activity.actionButton("+", null);
+        minus.setTag("png.counter." + label + ".minus");
+        plus.setTag("png.counter." + label + ".plus");
+        minus.setContentDescription(activity.tr("Уменьшить") + ": " + activity.tr(label));
+        plus.setContentDescription(activity.tr("Увеличить") + ": " + activity.tr(label));
+        TextView number = versionText(String.valueOf(value.get()), 14, Color.rgb(28, 34, 38), true); number.setGravity(Gravity.CENTER);
+        Runnable update = () -> { number.setText(String.valueOf(value.get())); minus.setEnabled(value.get() > 1); plus.setEnabled(value.get() < maximum); };
+        minus.setOnClickListener(v -> { changed.accept(Math.max(1, value.get() - 1)); update.run(); });
+        plus.setOnClickListener(v -> { changed.accept(Math.min(maximum, value.get() + 1)); update.run(); });
+        row.addView(minus, new LinearLayout.LayoutParams(activity.dp(44), activity.dp(48)));
+        row.addView(number, new LinearLayout.LayoutParams(activity.dp(32), -2));
+        row.addView(plus, new LinearLayout.LayoutParams(activity.dp(44), activity.dp(48)));
+        update.run(); return row;
+    }
+
 
     private List<ExportStyleChoice> backgroundChoices(RewardWallet wallet) {
         List<ExportStyleChoice> choices = new ArrayList<>();
@@ -630,83 +617,43 @@ final class MainActivityFiles {
         java.util.function.Consumer<String> changed,
         Runnable refreshed
     ) {
-        LinearLayout section = new LinearLayout(activity);
-        section.setOrientation(LinearLayout.VERTICAL);
-        TextView caption = exportCaption(title);
-        section.addView(caption, new LinearLayout.LayoutParams(-1, activity.dp(38)));
-
-        HorizontalScrollView scroll = new HorizontalScrollView(activity);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        LinearLayout cards = new LinearLayout(activity);
-        cards.setPadding(activity.dp(2), 0, activity.dp(2), activity.dp(5));
-        List<View> cardViews = new ArrayList<>();
-        for (ExportStyleChoice choice : choices) {
-            LinearLayout card = new LinearLayout(activity);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(7));
-            card.setContentDescription(choice.title);
-            TextView name = versionText(choice.title, 11, Color.rgb(28, 34, 38), true);
-            name.setMaxLines(2);
-            name.setGravity(Gravity.CENTER_VERTICAL);
-            card.addView(name, new LinearLayout.LayoutParams(-1, 0, 1));
-            TextView state = versionText("", 9, Color.rgb(83, 94, 103), false);
-            state.setMaxLines(1);
-            state.setGravity(Gravity.CENTER_VERTICAL);
-            card.addView(state, new LinearLayout.LayoutParams(-1, activity.dp(20)));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(activity.dp(148), activity.dp(78));
-            params.setMargins(0, 0, activity.dp(8), 0);
-            cards.addView(card, params);
-            cardViews.add(card);
-            card.setOnClickListener(v -> {
-                if (!choice.owned) {
-                    showWorkshopUnlockPrompt(choice.title, choice.price);
-                    return;
-                }
-                changed.accept(choice.id);
-                if (refreshed != null) refreshed.run();
-                for (int i = 0; i < choices.size(); i++) {
-                    styleExportChoice(cardViews.get(i), choices.get(i), selected.get());
-                }
-            });
-            card.setTag(state);
-        }
-        scroll.addView(cards, new HorizontalScrollView.LayoutParams(-2, activity.dp(83)));
-        section.addView(scroll, new LinearLayout.LayoutParams(-1, activity.dp(88)));
-        for (int i = 0; i < choices.size(); i++) {
-            styleExportChoice(cardViews.get(i), choices.get(i), selected.get());
-        }
-        return section;
+        LinearLayout row = new LinearLayout(activity);
+        row.setTag("png.style." + title);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, activity.dp(8), 0, activity.dp(8));
+        row.setMinimumHeight(activity.dp(52));
+        row.setFocusable(true);
+        TextView label = versionText(title, 13, Color.rgb(28, 34, 38), false);
+        TextView value = versionText("", 12, Color.rgb(83, 94, 103), false);
+        value.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        value.setMaxLines(2); value.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Runnable update = () -> {
+            for (ExportStyleChoice choice : choices) if (choice.id.equals(selected.get())) {
+                value.setText(choice.title); break;
+            }
+        };
+        update.run();
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(value, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = versionText("›", 20, Color.rgb(83, 94, 103), false);
+        arrow.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        row.addView(arrow, new LinearLayout.LayoutParams(activity.dp(24), -2));
+        row.setOnClickListener(v -> {
+            AppDialog picker = AppDialog.create(activity, R.drawable.ic_menu_image, title);
+            for (ExportStyleChoice choice : choices) {
+                String description = choice.id.equals(selected.get()) ? "Выбрано"
+                    : choice.owned ? "" : activity.tr("Открыть в Мастерской");
+                picker.choice(R.drawable.ic_menu_image, choice.title, description, () -> {
+                    if (!choice.owned) { showWorkshopUnlockPrompt(choice.title, choice.price); return; }
+                    changed.accept(choice.id); update.run();
+                    if (refreshed != null) refreshed.run();
+                });
+            }
+            picker.action("Отмена", false, null).show();
+        });
+        return row;
     }
 
-    private void styleExportChoice(View view, ExportStyleChoice choice, String selectedId) {
-        if (!(view instanceof ViewGroup)) return;
-        boolean current = choice.id.equals(selectedId);
-        int fill;
-        int stroke;
-        if (current) {
-            fill = Color.rgb(232, 248, 246);
-            stroke = Color.rgb(24, 169, 153);
-        } else if (choice.owned) {
-            fill = Color.WHITE;
-            stroke = Color.rgb(211, 224, 227);
-        } else {
-            fill = Color.rgb(248, 244, 252);
-            stroke = Color.rgb(215, 191, 232);
-        }
-        view.setBackground(activity.panelBg(fill, activity.dp(12), stroke));
-        View stateView = view.getTag() instanceof View ? (View) view.getTag() : null;
-        if (stateView instanceof TextView) {
-            TextView state = (TextView) stateView;
-            state.setText(current
-                ? "✓ Выбрано"
-                : choice.owned ? "Открыто" : "🔒 " + choice.price + " жет.");
-            state.setTextColor(current
-                ? Color.rgb(8, 122, 115)
-                : choice.owned ? Color.rgb(83, 94, 103) : Color.rgb(122, 66, 158));
-        }
-    }
 
     private void showWorkshopUnlockPrompt(String title, int price) {
         Dialog dialog = settingsDialog("Оформление закрыто");
@@ -767,12 +714,12 @@ final class MainActivityFiles {
         GradientDrawable track = new GradientDrawable();
         track.setColor(AppThemePalette.surface(Color.rgb(221, 235, 234)));
         track.setCornerRadius(activity.dp(99));
-        track.setSize(-1, activity.dp(18));
+        track.setSize(-1, activity.dp(4));
         GradientDrawable progress = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             new int[]{Color.rgb(8, 132, 122), Color.rgb(91, 70, 194)});
         progress.setCornerRadius(activity.dp(99));
-        progress.setSize(-1, activity.dp(18));
+        progress.setSize(-1, activity.dp(4));
         LayerDrawable drawable = new LayerDrawable(new Drawable[]{
             track,
             new ClipDrawable(progress, Gravity.LEFT, ClipDrawable.HORIZONTAL),
@@ -783,8 +730,8 @@ final class MainActivityFiles {
         drawable.setLayerGravity(0, Gravity.CENTER_VERTICAL);
         drawable.setLayerGravity(1, Gravity.CENTER_VERTICAL);
         drawable.setLayerGravity(2, Gravity.CENTER_VERTICAL);
-        drawable.setLayerHeight(0, activity.dp(18));
-        drawable.setLayerHeight(1, activity.dp(18));
+        drawable.setLayerHeight(0, activity.dp(4));
+        drawable.setLayerHeight(1, activity.dp(4));
         drawable.setLayerHeight(2, activity.dp(18));
         slider.setProgressDrawable(drawable);
         GradientDrawable thumb = new GradientDrawable();
@@ -858,9 +805,9 @@ final class MainActivityFiles {
         return split ? Math.round(estimate * 1.04d) : estimate;
     }
 
-    private static String formatBytes(long bytes) {
-        if (bytes < 1024L * 1024L) return Math.max(1L, bytes / 1024L) + " КБ";
-        return String.format(Locale.US, "%.1f МБ", bytes / (1024d * 1024d));
+    private String formatBytes(long bytes) {
+        if (bytes < 1024L * 1024L) return Math.max(1L, bytes / 1024L) + (AppLanguage.isEnglish(activity) ? " KB" : " КБ");
+        return String.format(Locale.US, AppLanguage.isEnglish(activity) ? "%.1f MB" : "%.1f МБ", bytes / (1024d * 1024d));
     }
 
     private static String formatMegapixels(long pixels) {
@@ -879,9 +826,9 @@ final class MainActivityFiles {
         TextView label = versionText(
             AppLanguage.text(activity, title), 11, Color.rgb(28, 34, 38), true);
         label.setMaxLines(2);
-        label.setGravity(Gravity.CENTER);
-        label.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        row.addView(label, new LinearLayout.LayoutParams(0, -1, 1));
+        label.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        label.setPadding(0, activity.dp(8), activity.dp(8), activity.dp(8));
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         android.widget.Switch toggle = new android.widget.Switch(activity);
         toggle.setContentDescription(AppLanguage.text(activity, title));
         toggle.setChecked(checked);
@@ -894,26 +841,9 @@ final class MainActivityFiles {
             changed.accept(value);
         });
         row.addView(toggle, new LinearLayout.LayoutParams(activity.dp(50), activity.dp(48)));
+        row.setMinimumHeight(activity.dp(52));
         row.setOnClickListener(v -> toggle.setChecked(!toggle.isChecked()));
         return row;
-    }
-
-    private void addExportToggleRow(LinearLayout grid, View first, View second) {
-        LinearLayout row = new LinearLayout(activity);
-        LinearLayout.LayoutParams firstParams = new LinearLayout.LayoutParams(0, activity.dp(56), 1);
-        firstParams.setMargins(0, 0, activity.dp(4), activity.dp(7));
-        row.addView(first, firstParams);
-        if (second != null) {
-            LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, activity.dp(56), 1);
-            secondParams.setMargins(activity.dp(4), 0, 0, activity.dp(7));
-            row.addView(second, secondParams);
-        } else {
-            View spacer = new View(activity);
-            LinearLayout.LayoutParams spacerParams = new LinearLayout.LayoutParams(0, activity.dp(56), 1);
-            spacerParams.setMargins(activity.dp(4), 0, 0, activity.dp(7));
-            row.addView(spacer, spacerParams);
-        }
-        grid.addView(row, new LinearLayout.LayoutParams(-1, activity.dp(63)));
     }
 
     private Button exportFrameButton(
@@ -1046,7 +976,7 @@ final class MainActivityFiles {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(
             versionText(titleValue, 19, Color.rgb(28, 34, 38), true),
-            new LinearLayout.LayoutParams(0, activity.dp(46), 1));
+            new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(
             activity.closeButton(v -> dialog.dismiss()),
             new LinearLayout.LayoutParams(activity.dp(42), activity.dp(42)));
@@ -1071,7 +1001,7 @@ final class MainActivityFiles {
         button.setTextColor(Color.rgb(28, 92, 88));
         button.setBackground(activity.panelBg(
             Color.WHITE, activity.dp(10), Color.rgb(199, 220, 222)));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, activity.dp(46));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, 0, 0, activity.dp(7));
         button.setLayoutParams(params);
         return button;
@@ -1454,6 +1384,7 @@ final class MainActivityFiles {
 
     private void applyImportedTree(TreeState imported) {
         if (activity.isFinishing() || activity.isDestroyed() || imported == null) return;
+        if (!activity.requireEditingEnabled()) return;
         activity.recordUndo("Импортировано дерево", "");
         // Imported people are real records, even if a source file carried local starter metadata.
         for (Person person : imported.people.values()) person.starterPlaceholder = false;

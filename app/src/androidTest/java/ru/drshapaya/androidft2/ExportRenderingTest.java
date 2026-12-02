@@ -461,8 +461,7 @@ public class ExportRenderingTest extends InstrumentationTestCase {
         getInstrumentation().runOnMainSync(() -> {
             android.view.View root = dialog.getWindow().getDecorView();
             ExportPreviewView preview = find(root, ExportPreviewView.class);
-            ExportCutGrid grid = find(root, ExportCutGrid.class);
-            assertNotNull(preview); assertNotNull(grid);
+            assertNotNull(preview);
             Bitmap lowQuality = preview.export.preview(preview.export.extent, 2f, 4_000_000L);
             Bitmap highQuality = preview.export.preview(preview.export.extent, 10f, 32_000_000L);
             assertTrue((long) highQuality.getWidth() * highQuality.getHeight()
@@ -474,8 +473,10 @@ public class ExportRenderingTest extends InstrumentationTestCase {
             float previewPixelsPerWorld = selectedQuality.getWidth() / preview.export.extent.width();
             assertEquals(exportPixelsPerWorld, previewPixelsPerWorld, 0.02f);
             selectedQuality.recycle();
-            touch(grid, android.view.MotionEvent.ACTION_DOWN, grid.getWidth() * 2.5f / 6f, grid.getHeight() * 1.5f / 6f);
-            touch(grid, android.view.MotionEvent.ACTION_UP, grid.getWidth() * 2.5f / 6f, grid.getHeight() * 1.5f / 6f);
+            root.findViewWithTag("png.section.Разделить на части").performClick();
+            root.findViewWithTag("png.counter.Столбцы.plus").performClick();
+            root.findViewWithTag("png.counter.Столбцы.plus").performClick();
+            root.findViewWithTag("png.counter.Строки.plus").performClick();
             assertEquals(2, preview.export.verticalCuts); assertEquals(1, preview.export.horizontalCuts);
             try {
                 java.lang.reflect.Field field = ExportPreviewView.class.getDeclaredField("selection");

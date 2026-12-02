@@ -81,15 +81,16 @@ final class MainActivityHeader {
         title.setTextSize(landscape ? 17 : 20);
         title.setTypeface(activity.uiBold());
         title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setIncludeFontPadding(false);
-        texts.addView(title);
+        texts.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         activity.stats = new LocalizedTextView(activity);
         activity.stats.setTextColor(Color.rgb(101, 113, 122));
         activity.stats.setTextSize(landscape ? 10 : 13);
         activity.stats.setTypeface(activity.ui());
         activity.stats.setIncludeFontPadding(false);
-        texts.addView(activity.stats);
+        texts.addView(activity.stats, new LinearLayout.LayoutParams(-1, -2));
 
         activity.treeQualityButton = activity.actionButton("0%", v -> activity.showTreeQualityDialog());
         activity.treeQualityButton.setTextSize(9);

@@ -135,9 +135,9 @@ final class MainActivityAbout {
         identityText.setOrientation(LinearLayout.VERTICAL);
         identityText.setPadding(ui.dp(10), 0, ui.dp(5), 0);
         TextView appName = aboutText("Family Tree DS", 20, Color.rgb(28, 34, 38), true, Gravity.LEFT);
-        identityText.addView(appName, new LinearLayout.LayoutParams(-1, ui.dp(29)));
+        identityText.addView(appName, new LinearLayout.LayoutParams(-1, -2));
         TextView createdBy = aboutText("Приложение создано TeamDS", 10, Color.rgb(83, 94, 103), false, Gravity.LEFT);
-        identityText.addView(createdBy, new LinearLayout.LayoutParams(-1, ui.dp(21)));
+        identityText.addView(createdBy, new LinearLayout.LayoutParams(-1, -2));
         TextView version = aboutText(
             "Версия " + BuildConfig.VERSION_NAME,
             10,
@@ -145,9 +145,9 @@ final class MainActivityAbout {
             true,
             Gravity.LEFT | Gravity.CENTER_VERTICAL);
         version.setSingleLine(true);
-        identityText.addView(version, new LinearLayout.LayoutParams(-1, ui.dp(20)));
-        identity.addView(identityText, new LinearLayout.LayoutParams(0, ui.dp(76), 1f));
-        LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(-1, ui.dp(76));
+        identityText.addView(version, new LinearLayout.LayoutParams(-1, -2));
+        identity.addView(identityText, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(-1, -2);
         identityParams.setMargins(0, 0, 0, ui.dp(6));
         body.addView(identity, identityParams);
 
@@ -193,15 +193,15 @@ final class MainActivityAbout {
         LinearLayout teamCard = aboutCard();
         teamCard.addView(aboutText("Команда", 14, Color.rgb(28, 34, 38), true, Gravity.LEFT));
         LinearLayout teamMembers = new LinearLayout(activity);
-        teamMembers.setOrientation(LinearLayout.HORIZONTAL);
+        teamMembers.setOrientation(UiSizing.stack(activity) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         TextView developer = aboutText("DrShapaya", 13, Color.rgb(8, 122, 115), true, Gravity.LEFT | Gravity.CENTER_VERTICAL);
         developer.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_field_person, 0, 0, 0);
         developer.setCompoundDrawablePadding(ui.dp(9));
         ui.tintDrawables(developer, Color.rgb(8, 122, 115));
         installHoldTooltip(developer, "Оригинальный создатель, разработчик и дизайнер приложения");
         developer.setBackground(ui.panelBg(Color.rgb(235, 248, 246), ui.dp(13), Color.argb(52, 24, 169, 153)));
-        developer.setPadding(ui.dp(12), 0, ui.dp(12), 0);
-        LinearLayout.LayoutParams developerParams = new LinearLayout.LayoutParams(0, ui.dp(42), 1f);
+        developer.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        LinearLayout.LayoutParams developerParams = UiSizing.stack(activity) ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1f);
         developerParams.setMargins(0, 0, ui.dp(3), 0);
         teamMembers.addView(developer, developerParams);
         TextView videoEditor = aboutText("Sankorex", 13, Color.rgb(8, 122, 115), true, Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -210,9 +210,9 @@ final class MainActivityAbout {
         ui.tintDrawables(videoEditor, Color.rgb(8, 122, 115));
         installHoldTooltip(videoEditor, "Специалист по видеомонтажу");
         videoEditor.setBackground(ui.panelBg(Color.rgb(235, 248, 246), ui.dp(13), Color.argb(52, 24, 169, 153)));
-        videoEditor.setPadding(ui.dp(12), 0, ui.dp(12), 0);
-        LinearLayout.LayoutParams videoEditorParams = new LinearLayout.LayoutParams(0, ui.dp(42), 1f);
-        videoEditorParams.setMargins(ui.dp(3), 0, 0, 0);
+        videoEditor.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        LinearLayout.LayoutParams videoEditorParams = UiSizing.stack(activity) ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1f);
+        videoEditorParams.setMargins(UiSizing.stack(activity) ? 0 : ui.dp(3), UiSizing.stack(activity) ? ui.dp(6) : 0, 0, 0);
         teamMembers.addView(videoEditor, videoEditorParams);
         LinearLayout.LayoutParams teamMembersParams = new LinearLayout.LayoutParams(-1, -2);
         teamMembersParams.setMargins(0, ui.dp(6), 0, 0);
@@ -518,7 +518,8 @@ final class MainActivityAbout {
             : fundraiser;
 
         TextView title = aboutText(data.title, 14, Color.rgb(28, 34, 38), true, Gravity.LEFT);
-        card.addView(title, new LinearLayout.LayoutParams(-1, ui.dp(26)));
+        LocalizedViews.setRaw(title, AppLanguage.exactText(activity, data.title));
+        card.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         if (!data.description.isEmpty()) {
             TextView description = aboutText(
@@ -527,6 +528,7 @@ final class MainActivityAbout {
                 Color.rgb(83, 94, 103),
                 false,
                 Gravity.LEFT);
+            LocalizedViews.setRaw(description, AppLanguage.exactText(activity, data.description));
             description.setPadding(0, ui.dp(2), 0, 0);
             card.addView(description, new LinearLayout.LayoutParams(-1, -2));
         }

@@ -21,6 +21,7 @@ final class TreeImportPicker {
         return name!=null && name.toLowerCase(Locale.ROOT).matches(".*\\.(ftree|tree|json|ged|gedcom|gdz|zip|xml)$");
     }
     void open() {
+        if (!activity.requireEditingEnabled()) return;
         String saved=activity.getPreferences(0).getString("import.folder","");
         if(saved.isEmpty()) { chooseSource();return; }
         tree=Uri.parse(saved);trail.clear();trail.add(DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree)));show();

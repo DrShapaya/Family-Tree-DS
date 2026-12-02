@@ -26,7 +26,11 @@ import java.util.concurrent.TimeUnit;
 public final class AppUiAuditTest extends InstrumentationTestCase {
     MainActivity a; TreeState original; String language; boolean hadTraining,training;
     JSONArray observations=new JSONArray();
-    void main(Runnable run){getInstrumentation().runOnMainSync(run);}
+    void main(Runnable run){
+        Throwable[] error={null};
+        getInstrumentation().runOnMainSync(()->{try{run.run();}catch(Throwable failure){error[0]=failure;}});
+        if(error[0]!=null)throw new AssertionError(error[0]);
+    }
     Object field(Object o,String n){try{Field f=o.getClass().getDeclaredField(n);f.setAccessible(true);return f.get(o);}catch(Exception e){throw new AssertionError(e);}}
     Object call(Object o,String n,Class<?>[] types,Object...args){try{Method m=o.getClass().getDeclaredMethod(n,types);m.setAccessible(true);return m.invoke(o,args);}catch(Exception e){throw new AssertionError(e);}}
     void idle(){getInstrumentation().waitForIdleSync();SystemClock.sleep(650);}
@@ -86,10 +90,101 @@ public final class AppUiAuditTest extends InstrumentationTestCase {
         assertTrue("Wizard replaced the tree after editing permission was revoked",a.state.people.isEmpty());
     }
     EditText findEdit(View v){if(v instanceof EditText)return (EditText)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){EditText found=findEdit(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
+    public void testPngResetOnlyResetsSelectionAndControlsStayReachable()throws Exception{
+        main(()->call(field(a,"filesModule"),"showPngSaveSettings",new Class<?>[]{}));idle();
+        main(()->{
+            ExportPreviewView preview=(ExportPreviewView)top().findViewWithTag("png.preview");
+            assertTrue("Initial selection must be the whole tree",preview.export.isDefaultCrop());
+            assertFalse(top().findViewWithTag("png.reset").isEnabled());
+            ((android.widget.SeekBar)top().findViewWithTag("png.detailSlider")).setProgress(3);
+            top().findViewWithTag("png.section.Размер текста").performClick();
+            ((android.widget.SeekBar)top().findViewWithTag("png.fontSlider")).setProgress(3);
+            top().findViewWithTag("png.section.Разделить на части").performClick();
+            top().findViewWithTag("png.counter.Столбцы.plus").performClick();
+        });idle();
+        main(()->{
+            ExportPreviewView preview=(ExportPreviewView)top().findViewWithTag("png.preview");
+            preview.export.crop.inset(12,12);
+            ((Runnable)field(preview,"changed")).run();
+            assertTrue(top().findViewWithTag("png.reset").isEnabled());
+            top().findViewWithTag("png.reset").performClick();
+            assertTrue(preview.export.isDefaultCrop());
+            assertEquals(1.06f,preview.export.fontScale,0.001f);
+            assertEquals(1,preview.export.verticalCuts);
+            assertEquals(3,((android.widget.SeekBar)top().findViewWithTag("png.detailSlider")).getProgress());
+            assertFalse(top().findViewWithTag("png.reset").isEnabled());
+            assertTrue(top().findViewWithTag("png.save").isShown());
+        });
+        capture("png-reset-and-controls");back();
+    }
     public void testImportMustRecheckEditingPermissionAtCommit()throws Exception{
         TreeState before=a.state;TreeState incoming=new TreeState();incoming.addPerson("Импорт",4000,3000);
         main(()->call(field(a,"filesModule"),"confirmImportedTree",new Class<?>[]{TreeState.class,String.class,String.class},incoming,"audit.json",""));idle();
         main(()->{a.onlineReadOnly=true;top().findViewWithTag("appDialog.action.1").performClick();});idle();capture("import-after-permission-revoked");
         assertSame("Import replaced the tree after editing permission was revoked",before,a.state);
+    }
+
+    public void testPngAppearanceInAllThemes()throws Exception{
+        for(String theme:new String[]{"light","dark","clean"}) for(String lang:new String[]{"ru","en"}){
+            AppLanguage.setMode(a,lang);
+            main(()->{
+                a.theme=theme;a.state.theme=theme;
+                AppThemePalette.setDark("dark".equals(theme));AppThemePalette.setClean("clean".equals(theme));
+                call(a,"buildUi",new Class<?>[]{});a.bindState();a.showPanel("");
+                call(field(a,"filesModule"),"showPngSaveSettings",new Class<?>[]{});
+            });idle();
+            main(()->{
+                View preview=top().findViewWithTag("png.preview");Rect visible=new Rect();
+                assertTrue("PNG preview must remain usable",preview.getGlobalVisibleRect(visible)&&visible.height()>=a.dp(64));
+            });
+            if("en".equals(lang))main(()->assertEnglishUi(top()));
+            capture("png-"+theme+"-"+lang);
+            main(()->{
+                top().findViewWithTag("png.section.Оформление").performClick();
+            });idle();
+            main(()->((android.widget.ScrollView)top().findViewWithTag("png.controls")).fullScroll(View.FOCUS_DOWN));
+            idle();capture("png-appearance-"+theme+"-"+lang);
+            main(()->top().findViewWithTag("png.style.Фон").performClick());idle();
+            main(()->top().findViewWithTag("appDialog.choice.1").performClick());idle();
+            main(()->assertEquals(RewardCatalog.STANDARD,((ExportPreviewView)top().findViewWithTag("png.preview")).export.background));
+            back();
+        }
+    }
+
+    public void testLargeInAppFontUsesCompactLayout()throws Exception{
+        main(()->{
+            a.state.fontScale=1.1f;a.applyStateSettings();
+            call(a,"buildUi",new Class<?>[]{});a.bindState();a.showPanel("card");
+            assertTrue("The in-app font setting must also enable compact layout",UiSizing.stack(a));
+        });capture("large-app-font-card");
+        main(()->{a.showPanel("");a.openPersonEditor();});capture("large-app-font-profile");back();
+        main(()->call(field(a,"filesModule"),"showPngSaveSettings",new Class<?>[]{}));
+        capture("large-app-font-png");back();
+    }
+
+    private void assertEnglishUi(View view){
+        if(view instanceof TextView){
+            String value=((TextView)view).getText().toString();
+            assertFalse("Untranslated PNG label: "+value,value.matches("(?s).*[А-Яа-яЁё].*"));
+        }
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)assertEnglishUi(((ViewGroup)view).getChildAt(i));
+    }
+
+    public void testMoreMenuClearsToolsAndKeepsBottomGap()throws Exception{
+        for(String lang:new String[]{"ru","en"}){
+            AppLanguage.setMode(a,lang);
+            main(()->{call(a,"buildUi",new Class<?>[]{});a.bindState();a.showPanel("more");});idle();
+            main(()->{
+                Rect menu=new Rect(),tools=new Rect(),navigation=new Rect(),online=new Rect();
+                assertTrue(a.stage.findViewWithTag("more.entries").getGlobalVisibleRect(menu));
+                assertTrue(a.undoBtn.getGlobalVisibleRect(tools));
+                assertTrue(a.bottomNavigation.getGlobalVisibleRect(navigation));
+                View entry=a.stage.findViewWithTag("more.online");
+                assertTrue(entry.getGlobalVisibleRect(online));
+                assertTrue("More menu overlaps floating tools",menu.top>=tools.bottom+a.dp(4));
+                assertTrue("First entry must be completely visible",online.height()>=entry.getHeight()-1);
+                assertEquals("More menu must keep the same bottom gap",a.dp(8),navigation.top-menu.bottom,a.dp(1));
+            });capture(lang+"-more");
+        }
     }
 }

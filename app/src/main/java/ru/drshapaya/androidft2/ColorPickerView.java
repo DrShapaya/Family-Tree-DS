@@ -25,7 +25,7 @@ final class ColorPickerView extends LinearLayout {
         super(activity); this.activity=activity; setOrientation(VERTICAL);
         String[] labels={"Оттенок","Насыщенность","Яркость"};
         for(int i=0;i<3;i++) {
-            TextView label=text(labels[i]); label.setPadding(dp(8),dp(3),0,0); addView(label,new LayoutParams(-1,dp(20)));
+            TextView label=text(labels[i]); label.setPadding(dp(8),dp(3),0,0); addView(label,new LayoutParams(-1,-2));
             HueSliderView slider=new HueSliderView(activity,i); sliders[i]=slider;
             slider.setTag("color."+(i==0 ? "hue" : i==1 ? "saturation" : "brightness"));
             slider.setHsv(hsv); addView(slider,new LayoutParams(-1,dp(40)));
@@ -44,9 +44,7 @@ final class ColorPickerView extends LinearLayout {
                 fill.setColor(PRESETS[index]); fill.setCornerRadius(dp(99)); fill.setStroke(dp(1),Color.rgb(173,182,190));
                 swatch.setBackground(fill); preset.addView(swatch,new LayoutParams(dp(18),dp(18)));
                 TextView name=text(NAMES[index]); name.setTextSize(9); name.setPadding(0,dp(3),0,0);
-                name.setGravity(Gravity.CENTER); name.setSingleLine(true);
-                if(android.os.Build.VERSION.SDK_INT>=26) name.setAutoSizeTextTypeUniformWithConfiguration(7,9,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-                else name.setTextSize(8);
+                name.setGravity(Gravity.CENTER); UiSizing.singleLine(name,7,9);
                 preset.addView(name,new LayoutParams(-1,-2));
                 preset.setContentDescription(activity.tr(NAMES[index])); preset.setFocusable(true);
                 preset.setOnClickListener(v -> {
@@ -89,6 +87,7 @@ final class ColorPickerView extends LinearLayout {
     private int dp(int value) { return activity.dp(value); }
     private TextView text(String value) {
         TextView label=new LocalizedTextView(activity); label.setText(value); label.setTextSize(11);
+        label.setIncludeFontPadding(false);
         label.setTypeface(activity.ui()); label.setTextColor(activity.uiColor(Color.rgb(83,94,103))); return label;
     }
 }

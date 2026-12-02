@@ -73,6 +73,14 @@ final class TreeImageExport {
 
     void resetCrop() { crop.set(renderer.imageExportBounds()); }
 
+    boolean isDefaultCrop() {
+        RectF expected = renderer.imageExportBounds();
+        return Math.abs(crop.left - expected.left) < 0.5f
+            && Math.abs(crop.top - expected.top) < 0.5f
+            && Math.abs(crop.right - expected.right) < 0.5f
+            && Math.abs(crop.bottom - expected.bottom) < 0.5f;
+    }
+
     ExportLayout layout(float scale, long pixels) {
         return new ExportLayout(crop.width(), crop.height(), scale,
             Math.min(Math.max(1_000_000L, pixels), safePixelsPerBitmap),

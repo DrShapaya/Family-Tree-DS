@@ -90,7 +90,7 @@ final class MainActivityEditor {
 
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setOrientation(UiSizing.stack(activity) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         header.setPadding(dp(2), 0, 0, dp(4));
         LinearLayout heading = new LinearLayout(activity);
         heading.setOrientation(LinearLayout.VERTICAL);
@@ -98,10 +98,18 @@ final class MainActivityEditor {
         TextView title = editorText(person.name.isEmpty() ? "Без имени" : person.name, 20, Color.rgb(28, 34, 38), true);
         title.setSingleLine(false);
         title.setMaxLines(3);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setLineSpacing(dp(2), 1f);
-        heading.addView(eyebrow, new LinearLayout.LayoutParams(-1, dp(18)));
+        heading.addView(eyebrow, new LinearLayout.LayoutParams(-1, -2));
         heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
-        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(heading, UiSizing.stack(activity)
+            ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout headerActions = header;
+        if (UiSizing.stack(activity)) {
+            headerActions = new LinearLayout(activity);
+            headerActions.setGravity(Gravity.RIGHT);
+            header.addView(headerActions, new LinearLayout.LayoutParams(-1, -2));
+        }
         Button pin = iconButton(R.drawable.ic_menu_pin, v -> {}, person.pinned ? Color.rgb(211, 73, 67) : Color.rgb(112, 122, 133));
         pin.setTag("person.pin");
         updatePinButton(pin, person);
@@ -113,7 +121,7 @@ final class MainActivityEditor {
             updatePinButton(pin, person);
             toast(person.pinned ? "Карточка закреплена" : "Карточка откреплена");
         });
-        header.addView(pin, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        headerActions.addView(pin, new LinearLayout.LayoutParams(dp(42), dp(42)));
         Button root = iconButton(R.drawable.ic_tree_crown_outline, v -> {});
         root.setTag("person.root");
         updateRootButton(root, person);
@@ -125,11 +133,11 @@ final class MainActivityEditor {
         });
         LinearLayout.LayoutParams rootParams = new LinearLayout.LayoutParams(dp(42), dp(42));
         rootParams.setMargins(dp(8), 0, 0, 0);
-        header.addView(root, rootParams);
+        headerActions.addView(root, rootParams);
         Button close = iconButton(R.drawable.ic_menu_close, v -> dialog.dismiss(), Color.rgb(28, 34, 38));
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(dp(42), dp(42));
         closeParams.setMargins(dp(6), 0, 0, 0);
-        header.addView(close, closeParams);
+        headerActions.addView(close, closeParams);
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, -2);
         headerParams.setMargins(0, 0, 0, dp(6));
         shell.addView(header, headerParams);
@@ -142,10 +150,10 @@ final class MainActivityEditor {
         TextView memoryTab = editorTab(R.drawable.ic_editor_archive, "Память · " + person.memories.size());
         currentMemoryTab = memoryTab;
         TextView relationsTab = editorTab(R.drawable.ic_nav_links, "Связи");
-        tabs.addView(profileTab, new LinearLayout.LayoutParams(0, dp(46), 1));
-        tabs.addView(memoryTab, new LinearLayout.LayoutParams(0, dp(46), 1));
-        tabs.addView(relationsTab, new LinearLayout.LayoutParams(0, dp(46), 1));
-        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(54));
+        tabs.addView(profileTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(memoryTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(relationsTab, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, -2);
         tabsParams.setMargins(0, dp(4), 0, dp(12));
         shell.addView(tabs, tabsParams);
 
@@ -171,14 +179,15 @@ final class MainActivityEditor {
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setPadding(dp(4), dp(10), 0, 0);
-        TextView saveState = editorText("✓  Изменения сохраняются автоматически", 11, Color.rgb(44, 118, 109), true);
-        footer.addView(saveState, new LinearLayout.LayoutParams(0, dp(48), 1));
+        TextView saveState = editorText("✓  Сохраняется автоматически", 11, Color.rgb(44, 118, 109), true);
+        footer.addView(saveState, new LinearLayout.LayoutParams(0, -2, 1));
         Button done = actionButton("Готово", v -> dialog.dismiss());
         done.setTextColor(Color.WHITE);
         done.setTextSize(14);
         done.setBackground(tealGradientBg(dp(10)));
-        footer.addView(done, new LinearLayout.LayoutParams(dp(122), dp(48)));
-        shell.addView(footer, new LinearLayout.LayoutParams(-1, dp(58)));
+        done.setMinHeight(dp(48));
+        footer.addView(done, new LinearLayout.LayoutParams(dp(100), -2));
+        shell.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout photoEditor = new LinearLayout(activity);
         photoEditor.setOrientation(LinearLayout.VERTICAL);
@@ -217,9 +226,9 @@ final class MainActivityEditor {
 
         LinearLayout photoActions = new LinearLayout(activity);
         photoActions.setOrientation(LinearLayout.VERTICAL);
-        photoActions.addView(editorText("Фото профиля", 14, Color.rgb(28, 34, 38), true), new LinearLayout.LayoutParams(-1, dp(24)));
+        photoActions.addView(editorText("Фото профиля", 14, Color.rgb(28, 34, 38), true), new LinearLayout.LayoutParams(-1, -2));
         TextView photoHint = editorText(hasPhoto ? "Снимок виден на дереве и в карточке" : "Добавьте снимок для дерева и карточки", 11, Color.rgb(101, 113, 122), false);
-        photoActions.addView(photoHint, new LinearLayout.LayoutParams(-1, dp(22)));
+        photoActions.addView(photoHint, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout photoButtons = new LinearLayout(activity);
         photoButtons.setOrientation(LinearLayout.HORIZONTAL);
         Button loadPhoto = actionButton(hasPhoto ? "Заменить фото" : "Загрузить фото", v -> {
@@ -286,7 +295,7 @@ final class MainActivityEditor {
             "Имя, даты и места"), new LinearLayout.LayoutParams(0, -2, 1));
         TextView genderChip = genderChip(person);
         genderChip.setOnClickListener(v -> chooseGender(person, genderChip));
-        LinearLayout.LayoutParams genderChipParams = new LinearLayout.LayoutParams(dp(88), dp(42));
+        LinearLayout.LayoutParams genderChipParams = new LinearLayout.LayoutParams(-2, -2);
         genderChipParams.setMargins(dp(10), 0, 0, 0);
         basicHeading.addView(genderChip, genderChipParams);
         profileForm.addView(basicHeading, editorBlockParams());
@@ -850,8 +859,10 @@ final class MainActivityEditor {
     private TextView editorTab(int iconRes, String label) {
         TextView tab = editorText(label, 12, Color.rgb(76, 83, 88), true);
         tab.setGravity(Gravity.CENTER);
-        tab.setPadding(dp(6), 0, dp(6), 0);
-        tab.setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0);
+        tab.setMinHeight(dp(48));
+        tab.setTextSize(11);
+        tab.setPadding(dp(6), dp(8), dp(6), dp(8));
+        tab.setCompoundDrawablesWithIntrinsicBounds(UiSizing.stack(activity) ? 0 : iconRes, 0, 0, 0);
         tab.setCompoundDrawablePadding(dp(7));
         tintDrawables(tab, Color.rgb(76, 83, 88));
         PressFeedback.install(tab);
@@ -908,11 +919,11 @@ final class MainActivityEditor {
         LinearLayout heading = new LinearLayout(activity);
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(dp(2), dp(2), dp(2), dp(2));
-        heading.addView(editorText(title, 11, Color.rgb(8, 122, 115), true), new LinearLayout.LayoutParams(-1, dp(22)));
+        heading.addView(editorText(title, 11, Color.rgb(8, 122, 115), true), new LinearLayout.LayoutParams(-1, -2));
         TextView description = editorText(detail, 11, Color.rgb(101, 113, 122), false);
         description.setSingleLine(false);
         description.setMaxLines(2);
-        heading.addView(description, new LinearLayout.LayoutParams(-1, dp(34)));
+        heading.addView(description, new LinearLayout.LayoutParams(-1, -2));
         return heading;
     }
 
@@ -933,9 +944,9 @@ final class MainActivityEditor {
         LinearLayout copy = new LinearLayout(activity);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setPadding(dp(10), 0, 0, 0);
-        copy.addView(editorText(title, 12, Color.rgb(8, 122, 115), true), new LinearLayout.LayoutParams(-1, dp(23)));
-        copy.addView(editorText(detail, 11, Color.rgb(101, 113, 122), false), new LinearLayout.LayoutParams(-1, dp(21)));
-        heading.addView(copy, new LinearLayout.LayoutParams(0, dp(46), 1));
+        copy.addView(editorText(title, 12, Color.rgb(8, 122, 115), true), new LinearLayout.LayoutParams(-1, -2));
+        copy.addView(editorText(detail, 11, Color.rgb(101, 113, 122), false), new LinearLayout.LayoutParams(-1, -2));
+        heading.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         return heading;
     }
 
@@ -959,7 +970,9 @@ final class MainActivityEditor {
     private TextView genderChip(Person person) {
         TextView chip = editorText("", 12, Color.rgb(8, 122, 115), true);
         chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(10), 0, dp(10), 0);
+        chip.setSingleLine(true);
+        chip.setMinHeight(dp(42));
+        chip.setPadding(dp(10), dp(8), dp(10), dp(8));
         chip.setBackground(panelBg(Color.rgb(232, 248, 246), dp(999), Color.argb(82, 24, 169, 153)));
         updateGenderChip(chip, person);
         return chip;
@@ -1164,7 +1177,7 @@ final class MainActivityEditor {
         LinearLayout copy = new LinearLayout(activity);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setPadding(dp(12), 0, 0, 0);
-        copy.addView(editorText(title, 14, Color.rgb(28, 34, 38), true), new LinearLayout.LayoutParams(-1, dp(24)));
+        copy.addView(editorText(title, 14, Color.rgb(28, 34, 38), true), new LinearLayout.LayoutParams(-1, -2));
         copy.addView(editorText(detail, 11, Color.rgb(101, 113, 122), false), new LinearLayout.LayoutParams(-1, dp(22)));
         row.addView(copy, new LinearLayout.LayoutParams(0, -1, 1));
 
@@ -1214,10 +1227,12 @@ final class MainActivityEditor {
         ImageView icon = new ImageView(activity);
         icon.setImageResource(iconRes);
         icon.setColorFilter(activity.uiColor(Color.rgb(8, 122, 115)));
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(27), dp(27)));
+        if (!UiSizing.stack(activity)) tile.addView(icon, new LinearLayout.LayoutParams(dp(27), dp(27)));
         TextView text = editorText(label, 12, Color.rgb(28, 34, 38), true);
-        text.setPadding(dp(9), 0, 0, 0);
-        text.setSingleLine(true);
+        text.setPadding(UiSizing.stack(activity) ? 0 : dp(9), 0, 0, 0);
+        text.setSingleLine(false);
+        text.setMaxLines(2);
+        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tile.addView(text, new LinearLayout.LayoutParams(0, -1, 1));
         tile.setOnClickListener(v -> {
             dialog.dismiss();
@@ -1241,7 +1256,7 @@ final class MainActivityEditor {
         LinearLayout block = new LinearLayout(activity);
         block.setOrientation(LinearLayout.VERTICAL);
         TextView caption = editorText(label, 12, Color.rgb(76, 83, 88), true);
-        block.addView(caption, new LinearLayout.LayoutParams(-1, dp(24)));
+        block.addView(caption, new LinearLayout.LayoutParams(-1, -2));
         block.addView(editor, new LinearLayout.LayoutParams(-1, -2));
         return block;
     }
@@ -1385,7 +1400,7 @@ final class MainActivityEditor {
     }
 
     private LinearLayout.LayoutParams editorCaptionParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(24));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, 0, 0, dp(4));
         return params;
     }
@@ -1520,9 +1535,9 @@ final class MainActivityEditor {
         row.setPadding(dp(10), dp(7), dp(10), dp(7));
         row.setBackground(panelBg(Color.WHITE, dp(8), Color.rgb(217, 224, 229)));
         TextView heading = editorText(title + "  " + ids.size(), 12, Color.rgb(28, 34, 38), true);
-        row.addView(heading, new LinearLayout.LayoutParams(-1, dp(24)));
+        row.addView(heading, new LinearLayout.LayoutParams(-1, -2));
         if (ids.isEmpty()) {
-            row.addView(editorText("Не указаны", 11, Color.rgb(101, 113, 122), false), new LinearLayout.LayoutParams(-1, dp(24)));
+            row.addView(editorText("Не указаны", 11, Color.rgb(101, 113, 122), false), new LinearLayout.LayoutParams(-1, -2));
         } else {
             for (String id : ids) {
                 Person relative = activity.state.people.get(id);
@@ -1735,6 +1750,7 @@ final class MainActivityEditor {
                 first.setTextColor(Color.WHITE);
                 first.setBackground(activity.tealGradientBg(dp(11)));
                 first.setMinHeight(dp(50));
+                first.setPadding(dp(12), dp(10), dp(12), dp(10));
                 host.addView(first, new LinearLayout.LayoutParams(-1, -2));
             }
             if (!memoryComposerOpened) host.addView(editorText(

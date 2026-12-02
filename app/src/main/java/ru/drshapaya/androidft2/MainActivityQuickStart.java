@@ -72,9 +72,9 @@ final class MainActivityQuickStart {
         title.setTextSize(24);
         title.setTypeface(activity.uiBold());
         title.setIncludeFontPadding(false);
-        heading.addView(eyebrow, new LinearLayout.LayoutParams(-1, dp(18)));
-        heading.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
-        header.addView(heading, new LinearLayout.LayoutParams(0, dp(54), 1));
+        heading.addView(eyebrow, new LinearLayout.LayoutParams(-1, -2));
+        heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(activity.closeButton(v -> dialog.dismiss()), new LinearLayout.LayoutParams(dp(42), dp(42)));
         shell.addView(header);
 
@@ -103,10 +103,10 @@ final class MainActivityQuickStart {
 
         EditText selfName = activity.field("Например, Иван Иванов");
         selfName.setSingleLine(true);
-        EditText selfYear = activity.field("Например, 1987");
+        EditText selfYear = activity.field("1987");
         selfYear.setSingleLine(true);
         selfYear.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText selfPlace = activity.field("Город или место, необязательно");
+        EditText selfPlace = activity.field("Томск");
         selfPlace.setSingleLine(true);
         EditText fatherName = activity.field("Имя папы, необязательно");
         fatherName.setSingleLine(true);
@@ -135,9 +135,9 @@ final class MainActivityQuickStart {
         LinearLayout selfCard = section("Основные сведения", "Обязательное поле только одно — имя");
         selfCard.addView(field("Имя", selfName, R.drawable.ic_field_person), activity.formFieldParams());
         LinearLayout selfDetails = new LinearLayout(activity);
-        selfDetails.setOrientation(LinearLayout.HORIZONTAL);
-        selfDetails.addView(field("Год рождения", selfYear, R.drawable.ic_field_calendar), new LinearLayout.LayoutParams(0, -2, 0.8f));
-        selfDetails.addView(field("Место", selfPlace, R.drawable.ic_field_location), spacedInputParams());
+        selfDetails.setOrientation(UiSizing.stack(activity) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        selfDetails.addView(field("Год рождения", selfYear, R.drawable.ic_field_calendar), UiSizing.stack(activity) ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 0.8f));
+        selfDetails.addView(field("Место", selfPlace, R.drawable.ic_field_location), UiSizing.stack(activity) ? new LinearLayout.LayoutParams(-1, -2) : spacedInputParams());
         selfCard.addView(selfDetails, activity.formFieldParams());
         personPage.addView(selfCard, sectionParams());
 
@@ -239,6 +239,7 @@ final class MainActivityQuickStart {
             }
         });
         primary.setOnClickListener(v -> {
+            if (!activity.requireEditingEnabled()) return;
             if (currentStep[0] == 0) {
                 String name = activity.text(selfName).trim();
                 if (name.isEmpty()) {
@@ -322,14 +323,14 @@ final class MainActivityQuickStart {
         heading.setTextSize(11);
         heading.setTypeface(activity.uiBold());
         heading.setIncludeFontPadding(false);
-        section.addView(heading, new LinearLayout.LayoutParams(-1, dp(23)));
+        section.addView(heading, new LinearLayout.LayoutParams(-1, -2));
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView detail = new LocalizedTextView(activity);
             detail.setText(subtitle);
             detail.setTextColor(Color.rgb(101, 113, 122));
             detail.setTextSize(10);
             detail.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, dp(24));
+            LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
             detailParams.setMargins(0, 0, 0, dp(6));
             section.addView(detail, detailParams);
         }
@@ -339,7 +340,7 @@ final class MainActivityQuickStart {
     private LinearLayout field(String label, EditText edit, int iconRes) {
         LinearLayout block = new LinearLayout(activity);
         block.setOrientation(LinearLayout.VERTICAL);
-        block.addView(caption(label), new LinearLayout.LayoutParams(-1, dp(22)));
+        block.addView(caption(label), new LinearLayout.LayoutParams(-1, -2));
         styleField(edit, iconRes);
         block.addView(edit, new LinearLayout.LayoutParams(-1, -2));
         return block;
@@ -403,14 +404,15 @@ final class MainActivityQuickStart {
         copy.setPadding(dp(12), 0, 0, 0);
         TextView introTitle = title(title);
         introTitle.setTextSize(14);
-        copy.addView(introTitle, new LinearLayout.LayoutParams(-1, dp(25)));
+        introTitle.setSingleLine(false);
+        copy.addView(introTitle, new LinearLayout.LayoutParams(-1, -2));
         TextView sub = new LocalizedTextView(activity);
         sub.setText(detail);
         sub.setTextColor(Color.rgb(76, 87, 96));
         sub.setTextSize(11);
-        sub.setMaxLines(2);
+        sub.setSingleLine(false);
         sub.setIncludeFontPadding(false);
-        copy.addView(sub, new LinearLayout.LayoutParams(-1, dp(34)));
+        copy.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         return card;
     }
@@ -515,6 +517,7 @@ final class MainActivityQuickStart {
         String maternalGrandmother,
         String story
     ) {
+        if (!activity.requireEditingEnabled()) return;
         activity.recordUndo("Создано дерево через быстрый старт");
         activity.state.people.clear();
         activity.state.links.clear();

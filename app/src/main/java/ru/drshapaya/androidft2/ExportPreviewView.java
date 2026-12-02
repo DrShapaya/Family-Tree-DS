@@ -45,7 +45,7 @@ final class ExportPreviewView extends View {
         background.setCornerRadius(14f * density());
         setBackground(background);
         setClipToOutline(true);
-        setContentDescription("Область PNG. Двумя пальцами можно масштабировать и перемещать предпросмотр. Рамка остаётся на месте.");
+        setContentDescription(AppLanguage.text(context, "Область PNG. Двумя пальцами можно масштабировать и перемещать предпросмотр. Рамка остаётся на месте."));
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
                 drag = 0;
@@ -75,6 +75,12 @@ final class ExportPreviewView extends View {
     }
 
     void setOnCropChanged(Runnable listener) { changed = listener; }
+
+    void resetView() {
+        previewScale = 1f;
+        previewOffsetX = previewOffsetY = 0f;
+        invalidate();
+    }
 
     void refresh() {
         refresh(4f, 8_000_000L);

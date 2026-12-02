@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
+    private static final int BOTTOM_PANEL_MARGIN_DP = 82;
     static final int REQ_IMPORT = 21;
     static final int REQ_EXPORT_JSON = 22;
     static final int REQ_EXPORT_PNG = 23;
@@ -854,7 +855,7 @@ public final class MainActivity extends Activity {
         hint.setTextSize(13);
         hint.setTypeface(ui());
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(dp(12), 0, dp(12), 0);
+        hint.setPadding(dp(12), dp(8), dp(12), dp(8));
         hint.setBackground(panelBg(Color.argb(218, 255, 255, 255), dp(8), Color.argb(42, 24, 169, 153)));
         final float[] hintDownX = {0f};
         hint.setOnTouchListener((view, event) -> {
@@ -874,7 +875,7 @@ public final class MainActivity extends Activity {
             }
             return true;
         });
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         hintParams.setMargins(
             dp(isLandscapeLayout() ? 64 : 12),
             dp(isLandscapeLayout() ? 8 : 76),
@@ -1393,7 +1394,7 @@ public final class MainActivity extends Activity {
             togglePanel("people");
             trainingTargetActivated("people-menu");
         });
-        peopleNav.setTextSize(11);
+        UiSizing.singleLine(peopleNav, 8, 11);
         peopleNav.setStateListAnimator(null);
         FrameLayout peopleSlot = new FrameLayout(this);
         peopleSlot.setClipChildren(false);
@@ -1483,8 +1484,10 @@ public final class MainActivity extends Activity {
         } else {
             int menuWidth = Math.min(dp(320), getResources().getDisplayMetrics().widthPixels - dp(24));
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(menuWidth, -2, Gravity.RIGHT | Gravity.BOTTOM);
-            params.setMargins(dp(12), dp(12), dp(12), dp(86));
+            // A tall menu scrolls below the floating search/undo controls.
+            params.setMargins(dp(12), dp(76), dp(12), dp(BOTTOM_PANEL_MARGIN_DP));
             ScrollView scroll = new ScrollView(this);
+            scroll.setTag("more.entries");
             scroll.setClipToPadding(false);
             scroll.addView(bubbles, new ScrollView.LayoutParams(-1, -2));
             overlay.addView(scroll, params);
@@ -1495,6 +1498,8 @@ public final class MainActivity extends Activity {
 
     private View onlineTreeBubble() {
         LinearLayout bubble = new LinearLayout(this);
+        bubble.setTag("more.online");
+        bubble.setMinimumHeight(dp(78));
         bubble.setGravity(Gravity.CENTER_VERTICAL);
         bubble.setPadding(dp(10), dp(8), dp(12), dp(8));
         bubble.setBackground(tealGradientBg(dp(20)));
@@ -1530,12 +1535,14 @@ public final class MainActivity extends Activity {
         title.setTypeface(uiBold());
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        copy.addView(title, new LinearLayout.LayoutParams(-1, dp(27)));
+        copy.addView(title, new LinearLayout.LayoutParams(-1, -2));
         TextView detail = new LocalizedTextView(this);
-        detail.setText("Синхронизация, резервные копии и доступ близких");
+        detail.setText("Синхронизация и доступ близких");
         detail.setTextColor(Color.argb(225, 255, 255, 255));
         detail.setTextSize(10);
         detail.setMaxLines(2);
+        detail.setIncludeFontPadding(false);
+        detail.setEllipsize(TextUtils.TruncateAt.END);
         detail.setLineSpacing(dp(1), 1f);
         copy.addView(detail, new LinearLayout.LayoutParams(-1, -2));
         bubble.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1551,7 +1558,7 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams onlineTreeBubbleParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(78));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, 0, 0, dp(8));
         return params;
     }
@@ -1688,22 +1695,22 @@ public final class MainActivity extends Activity {
         panel.setPadding(dp(10), dp(8), dp(10), dp(2));
 
         LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setOrientation(UiSizing.stack(this) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         actions.addView(cardActionTile(
             R.drawable.ic_nav_card,
             "Открыть карточку",
             "Профиль, память и связи",
             v -> openPersonEditor(),
-            true), new LinearLayout.LayoutParams(0, dp(112), 1));
-        LinearLayout.LayoutParams quickParams = new LinearLayout.LayoutParams(0, dp(112), 1);
-        quickParams.setMargins(dp(8), 0, 0, 0);
+            true), primaryTileParams());
+        LinearLayout.LayoutParams quickParams = primaryTileParams();
+        quickParams.setMargins(UiSizing.stack(this) ? 0 : dp(8), UiSizing.stack(this) ? dp(8) : 0, 0, 0);
         actions.addView(cardActionTile(
             R.drawable.ic_menu_add_person,
             "Добавить родственника",
             "Родители, дети, партнёр",
             v -> showAddPersonMenu(),
             true), quickParams);
-        panel.addView(actions, new LinearLayout.LayoutParams(-1, dp(112)));
+        panel.addView(actions, new LinearLayout.LayoutParams(-1, UiSizing.stack(this) ? -2 : dp(112)));
 
         LinearLayout cardActions = new LinearLayout(this);
         cardActions.setOrientation(LinearLayout.VERTICAL);
@@ -1787,24 +1794,44 @@ public final class MainActivity extends Activity {
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(uiColor(accent ? AppThemePalette.secondary() : AppThemePalette.primary()));
+        boolean stacked = UiSizing.stack(this);
+        tile.setOrientation(stacked ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(landscape ? 26 : 30), dp(landscape ? 26 : 30)));
+        LinearLayout copy = tile;
+        if (stacked) {
+            copy = new LinearLayout(this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setPadding(dp(12), 0, 0, 0);
+            tile.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        }
         TextView text = cardActionTitle(label, false);
         if (accent) text.setTextColor(AppThemePalette.secondary());
-        text.setGravity(Gravity.CENTER);
+        text.setGravity(stacked ? Gravity.START : Gravity.CENTER);
         if (landscape) {
             text.setSingleLine(false);
             text.setMaxLines(2);
             text.setTextSize(10);
         }
-        tile.addView(text, new LinearLayout.LayoutParams(-1, dp(landscape ? 34 : 28)));
+        text.setSingleLine(false);
+        text.setMaxLines(2);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(text, new LinearLayout.LayoutParams(-1, -2));
         TextView sub = cardActionDetail(detail, false);
-        sub.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        sub.setTag("tile.detail");
+        sub.setGravity(stacked ? Gravity.START : Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         sub.setSingleLine(false);
-        sub.setMaxLines(2);
+        sub.setMaxLines(stacked ? 3 : 2);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         if (landscape) sub.setTextSize(8);
-        tile.addView(sub, new LinearLayout.LayoutParams(-1, dp(landscape ? 30 : 30)));
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
+        detailParams.topMargin = dp(4);
+        copy.addView(sub, detailParams);
         return tile;
+    }
+
+    private LinearLayout.LayoutParams primaryTileParams() {
+        return UiSizing.stack(this) ? new LinearLayout.LayoutParams(-1, -2)
+            : new LinearLayout.LayoutParams(0, dp(112), 1);
     }
 
     TextView cardActionTitle(String value, boolean danger) {
@@ -1869,22 +1896,22 @@ public final class MainActivity extends Activity {
             action.run();
         };
         LinearLayout primary = new LinearLayout(this);
-        primary.setOrientation(LinearLayout.HORIZONTAL);
+        primary.setOrientation(UiSizing.stack(this) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         primary.addView(cardActionTile(
             R.drawable.ic_menu_upload,
             "Поделиться деревом",
             "Один файл со всеми вложениями",
             run.apply(() -> filesModule.shareTreePackage()),
-            true), new LinearLayout.LayoutParams(0, dp(112), 1));
-        LinearLayout.LayoutParams pngParams = new LinearLayout.LayoutParams(0, dp(112), 1);
-        pngParams.setMargins(dp(8), 0, 0, 0);
+            true), primaryTileParams());
+        LinearLayout.LayoutParams pngParams = primaryTileParams();
+        pngParams.setMargins(UiSizing.stack(this) ? 0 : dp(8), UiSizing.stack(this) ? dp(8) : 0, 0, 0);
         primary.addView(cardActionTile(
             R.drawable.ic_menu_image,
             "Сохранить PNG",
             "Предпросмотр и точные настройки",
             run.apply(() -> filesModule.showPngSaveSettings()),
             true), pngParams);
-        panel.addView(primary, new LinearLayout.LayoutParams(-1, dp(112)));
+        panel.addView(primary, new LinearLayout.LayoutParams(-1, UiSizing.stack(this) ? -2 : dp(112)));
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(0, dp(8), 0, 0);
@@ -1908,22 +1935,22 @@ public final class MainActivity extends Activity {
         LinearLayout panel = basePanel();
         panel.setPadding(dp(10), dp(8), dp(10), dp(2));
         LinearLayout primary = new LinearLayout(this);
-        primary.setOrientation(LinearLayout.HORIZONTAL);
+        primary.setOrientation(UiSizing.stack(this) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         primary.addView(cardActionTile(
             R.drawable.ic_menu_parent_child,
             "Связь: родитель",
             "Первый выбранный станет родителем",
             v -> startLink("parent"),
-            true), new LinearLayout.LayoutParams(0, dp(112), 1));
-        LinearLayout.LayoutParams siblingParams = new LinearLayout.LayoutParams(0, dp(112), 1);
-        siblingParams.setMargins(dp(10), 0, 0, 0);
+            true), primaryTileParams());
+        LinearLayout.LayoutParams siblingParams = primaryTileParams();
+        siblingParams.setMargins(UiSizing.stack(this) ? 0 : dp(10), UiSizing.stack(this) ? dp(8) : 0, 0, 0);
         primary.addView(cardActionTile(
             R.drawable.ic_menu_people,
             "Связь: брат/сестра",
             "Выберите двух людей",
             v -> startLink("sibling"),
             true), siblingParams);
-        panel.addView(primary, new LinearLayout.LayoutParams(-1, dp(112)));
+        panel.addView(primary, new LinearLayout.LayoutParams(-1, UiSizing.stack(this) ? -2 : dp(112)));
 
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -2001,7 +2028,8 @@ public final class MainActivity extends Activity {
         text.setCompoundDrawablesWithIntrinsicBounds(generationLines ? R.drawable.ic_menu_grid_lines : R.drawable.ic_menu_generation_lines_off, 0, 0, 0);
         text.setCompoundDrawablePadding(dp(9));
         tintDrawables(text, Color.rgb(8, 122, 115));
-        row.addView(text, new LinearLayout.LayoutParams(0, dp(48), 1));
+        text.setPadding(0, dp(8), 0, dp(8));
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         Button toggle = actionButton(generationLines ? "Скрыть" : "Показать", v -> toggleGenerationLines());
         row.addView(toggle, new LinearLayout.LayoutParams(dp(104), dp(40)));
         return row;
@@ -2132,24 +2160,24 @@ public final class MainActivity extends Activity {
         rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows);
         LinearLayout primary = new LinearLayout(this);
-        primary.setOrientation(LinearLayout.HORIZONTAL);
+        primary.setOrientation(UiSizing.stack(this) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         primary.addView(cardActionTile(
             R.drawable.ic_menu_layout,
             "Упорядочить",
             "Перестроить дерево по поколениям",
             v -> startManualArrange(),
-            true), new LinearLayout.LayoutParams(0, dp(112), 1));
-        LinearLayout.LayoutParams guidesParams = new LinearLayout.LayoutParams(0, dp(112), 1);
-        guidesParams.setMargins(dp(8), 0, 0, 0);
+            true), primaryTileParams());
+        LinearLayout.LayoutParams guidesParams = primaryTileParams();
+        guidesParams.setMargins(UiSizing.stack(this) ? 0 : dp(8), UiSizing.stack(this) ? dp(8) : 0, 0, 0);
         View guidesTile = cardActionTile(
             R.drawable.ic_menu_grid_lines,
             "Линии поколений",
             guidesTileDetail(),
             v -> togglePanel("guides"),
             true);
-        guidesTileDetail = (TextView) ((ViewGroup) guidesTile).getChildAt(2);
+        guidesTileDetail = (TextView) guidesTile.findViewWithTag("tile.detail");
         primary.addView(guidesTile, guidesParams);
-        LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(-1, dp(112));
+        LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(-1, UiSizing.stack(this) ? -2 : dp(112));
         primaryParams.setMargins(0, 0, 0, dp(8));
         rows.addView(primary, primaryParams);
         rows.addView(menuRow(R.drawable.ic_menu_frame, "Рамка", "Выделяет карточки прямоугольной рамкой.", v -> startSelectionMode("rect")));
@@ -5820,7 +5848,7 @@ public final class MainActivity extends Activity {
         Button button = actionButton(label, listener);
         // Navigation already has its own selected lift and scale.
         button.setStateListAnimator(null);
-        button.setTextSize(isLandscapeLayout() ? 9 : 10);
+        UiSizing.singleLine(button, 8, isLandscapeLayout() ? 9 : 10);
         button.setTypeface(uiBold());
         button.setGravity(Gravity.CENTER);
         button.setCompoundDrawablesWithIntrinsicBounds(0, iconRes, 0, 0);
@@ -6339,13 +6367,13 @@ public final class MainActivity extends Activity {
 
     private FrameLayout.LayoutParams bottomPanelParams(int heightDp) {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, dp(heightDp), Gravity.BOTTOM);
-        params.setMargins(dp(10), 0, dp(10), dp(82));
+        params.setMargins(dp(10), 0, dp(10), dp(BOTTOM_PANEL_MARGIN_DP));
         return params;
     }
 
     private FrameLayout.LayoutParams bottomPanelWrapParams() {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        params.setMargins(dp(10), 0, dp(10), dp(82));
+        params.setMargins(dp(10), 0, dp(10), dp(BOTTOM_PANEL_MARGIN_DP));
         return params;
     }
 
