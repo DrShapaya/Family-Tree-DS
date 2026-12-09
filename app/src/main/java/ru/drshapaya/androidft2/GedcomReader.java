@@ -107,6 +107,7 @@ final class GedcomReader {
             if ("INDI".equals(n.tag)) {
                 if (n.pointer.isEmpty()) throw new IllegalArgumentException("У записи INDI нет идентификатора");
                 Person p = new Person("p_" + UUID.randomUUID().toString().replace("-", ""));
+                p.importOrder = result.state.people.size() + 1;
                 Node name = n.child("NAME");
                 String full = name == null ? "" : name.value;
                 if (full.isEmpty() && name != null) full = name.value("GIVN") + " /" + name.value("SURN") + "/";
@@ -254,6 +255,7 @@ final class GedcomReader {
         String key = type + ":" + ("parent".equals(type) || a.id.compareTo(b.id) < 0 ? a.id + ":" + b.id : b.id + ":" + a.id);
         if (!seen.add(key)) return null;
         Relation relation = new Relation("l_" + UUID.randomUUID().toString().replace("-", ""), type, a.id, b.id);
+        relation.importOrder = state.links.size() + 1;
         state.links.add(relation);
         return relation;
     }

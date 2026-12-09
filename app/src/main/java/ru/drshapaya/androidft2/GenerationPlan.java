@@ -3,6 +3,7 @@ package ru.drshapaya.androidft2;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,6 +55,16 @@ final class GenerationPlan {
         }
         if (!plan.relaxed) return plan;
 
+        // Greedy equality merges have to see the same priorities when a
+        // backup or another importer emits the same edges in a different order.
+        equal.sort(TreeLayoutEngine.layoutRelationOrder(state));
+        Comparator<Person> personOrder = TreeLayoutEngine.layoutPersonOrder();
+        Comparator<String> byPerson = Comparator.comparing(state.people::get, personOrder);
+        List<String> sortedChildren = new ArrayList<>(parents.keySet());
+        sortedChildren.sort(byPerson);
+        List<String> sortedParents = new ArrayList<>(children.keySet());
+        sortedParents.sort(byPerson);
+
         Groups groups = new Groups(adjacent.keySet(), children);
         plan.cyclic = groups.topological().size() != adjacent.size();
         // Do not hide a true ancestry cycle by merging its people. It remains
@@ -62,7 +73,8 @@ final class GenerationPlan {
             for (Relation link : equal) {
                 if (!"sibling".equals(link.type)) groups.merge(link.from, link.to);
             }
-            for (Set<String> family : parents.values()) {
+            for (String child : sortedChildren) {
+                Set<String> family = parents.get(child);
                 // More than two parents may represent different families of
                 // origin. They are not automatically partners with one another.
                 if (family.size() == 2) groups.mergeAll(family);
@@ -73,7 +85,11 @@ final class GenerationPlan {
             for (Relation link : equal) {
                 if ("sibling".equals(link.type)) groups.merge(link.from, link.to);
             }
-            for (Set<String> siblings : children.values()) groups.mergeAll(siblings);
+            for (String parent : sortedParents) {
+                List<String> siblings = new ArrayList<>(children.get(parent));
+                siblings.sort(byPerson);
+                groups.mergeAll(siblings);
+            }
         }
 
         Map<String, Set<String>> edges = groups.edges();
@@ -144,7 +160,7 @@ final class GenerationPlan {
             return edges;
         }
 
-        void mergeAll(Set<String> ids) {
+        void mergeAll(Iterable<String> ids) {
             String first = null;
             for (String id : ids) {
                 if (first == null) first = id;

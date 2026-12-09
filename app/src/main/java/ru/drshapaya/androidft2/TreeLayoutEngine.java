@@ -2,6 +2,7 @@ package ru.drshapaya.androidft2;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -118,7 +119,153 @@ final class TreeLayoutEngine {
     }
 
     static void layout(TreeState state) {
-        layoutComplete(state, !hasSavedPositions(state));
+        if (state == null || state.people.isEmpty()) return;
+        if (hasSavedPositions(state)) layoutComplete(state, false);
+        else buildFreshGeometry(state, null, state.people.size());
+    }
+
+    /** Give the layout passes one stable traversal without reordering saved data. */
+    private static boolean buildFreshGeometry(TreeState state, RebuildProgress progress, int totalPeople) {
+        TreeState working = new TreeState();
+        TreeStateCopier.copyMetadata(state, working);
+        working.guides.addAll(state.guides);
+        Comparator<Person> personOrder = layoutPersonOrder();
+        List<Person> people = new ArrayList<>(state.people.values());
+        people.sort(personOrder);
+        Set<String> linked = new HashSet<>();
+        for (Relation link : state.links) {
+            if (link == null || link.from.equals(link.to) || !state.people.containsKey(link.from)
+                || !state.people.containsKey(link.to)) continue;
+            working.links.add(link);
+            linked.add(link.from);
+            linked.add(link.to);
+        }
+        orderFamilyRelations(working, state, personOrder);
+        for (Person person : people) {
+            if (linked.isEmpty() || linked.contains(person.id)) working.people.put(person.id, person);
+        }
+        if (!working.people.containsKey(working.rootId)) working.rootId = working.people.keySet().iterator().next();
+        if (linked.isEmpty()) {
+            if (!layoutComplete(working, true, progress, totalPeople)) return false;
+        } else {
+            FamilyLayoutGraph graph = FamilyLayoutGraph.from(working);
+            if (graph.components.size() == 1) {
+                if (!arrangeComponent(working, graph, progress, totalPeople)) return false;
+            } else if (!arrangeIndependentComponents(working, graph, progress, totalPeople)) return false;
+        }
+        state.workspaceWidth = working.workspaceWidth;
+        state.workspaceHeight = working.workspaceHeight;
+        placeDisconnectedCardsBelowTree(state);
+        expandWorkspaceToFit(state);
+        return true;
+    }
+
+    private static boolean arrangeComponent(TreeState state, FamilyLayoutGraph graph,
+        RebuildProgress progress, int totalPeople) {
+        if (!layoutComplete(state, true, progress, totalPeople)) return false;
+        if (!tryPlaceSecondaryPartners(state, graph, progress, totalPeople)) return false;
+        improveFamilyQuality(state, graph);
+        FamilyContourCompaction.improve(state, graph);
+        translateTreeInsideLeftBoundary(state);
+        return true;
+    }
+
+    private static boolean arrangeIndependentComponents(TreeState working, FamilyLayoutGraph graph,
+        RebuildProgress progress, int totalPeople) {
+        List<Set<String>> components = new ArrayList<>(graph.components);
+        components.sort(Comparator.comparing(ids -> !ids.contains(working.rootId)));
+        float rightEdge = MARGIN_X;
+        int placed = 0;
+        for (Set<String> ids : components) {
+            if (!reportLayoutProgress(progress, totalPeople, .11f + .82f * placed / working.people.size(),
+                "Упорядочиваем отдельные ветки")) return false;
+            TreeState component = new TreeState();
+            TreeStateCopier.copyMetadata(working, component);
+            component.guides.addAll(working.guides);
+            for (Person person : working.people.values()) {
+                if (ids.contains(person.id)) component.people.put(person.id, person);
+            }
+            if (!ids.contains(component.rootId)) component.rootId = component.people.keySet().iterator().next();
+            for (Relation relation : working.links) {
+                if (ids.contains(relation.from) && ids.contains(relation.to)) component.links.add(relation);
+            }
+            RebuildProgress cancellation = progress == null ? null : new RebuildProgress() {
+                @Override public boolean isCancelled() { return progress.isCancelled(); }
+                @Override public void onProgress(int current, int total, String detail) { }
+            };
+            if (!arrangeComponent(component, FamilyLayoutGraph.from(component), cancellation, ids.size())) return false;
+            LayoutSnapshot.Bounds bounds = LayoutSnapshot.capture(component).bounds();
+            float shift = placed == 0 ? 0f : snap(rightEdge - bounds.left);
+            shiftPeople(component, ids, shift);
+            rightEdge = bounds.right + shift + COMPONENT_GAP;
+            placed += ids.size();
+        }
+        return true;
+    }
+
+    private static void improveFamilyQuality(TreeState state, FamilyLayoutGraph graph) {
+        LayoutSnapshot before = LayoutSnapshot.capture(state);
+        FamilyBandRepair.Quality old = FamilyBandRepair.quality(graph, before);
+        if (old.tears == 0 && old.householdSlack < GRID) return;
+        TerminalSiblingBands.compactFreeBands(state);
+        FamilyRowAlignment.improve(state);
+        TerminalFamilyAlignment.improve(state);
+        LayoutSnapshot after = LayoutSnapshot.capture(state);
+        FamilyBandRepair.Quality next = FamilyBandRepair.quality(graph, after);
+        if (next.tears > old.tears || next.unionSlack > old.unionSlack || next.cost() >= old.cost()
+            || !new LayoutConstraints().validate(graph, after).isValid()
+            || !SiblingContourPacking.keepsDistinctOriginsTogether(graph, before, after)) {
+            before.applyTo(state);
+        }
+    }
+
+    static Comparator<Person> layoutPersonOrder() {
+        return Comparator.comparingInt((Person person) -> importPriority(person.importOrder))
+            .thenComparing(person -> person.name, String.CASE_INSENSITIVE_ORDER)
+            .thenComparingInt(TreeLayoutEngine::dateValue)
+            .thenComparing(person -> person.id);
+    }
+
+    static Comparator<Relation> layoutRelationOrder(TreeState state) {
+        Comparator<Person> people = Comparator.nullsLast(layoutPersonOrder());
+        return Comparator.comparingInt((Relation link) -> importPriority(link.importOrder))
+            .thenComparing(link -> state.people.get(link.from), people)
+            .thenComparing(link -> state.people.get(link.to), people)
+            .thenComparing(link -> link.type)
+            .thenComparing(link -> link.side, Comparator.nullsFirst(Comparator.naturalOrder()));
+    }
+
+    private static int importPriority(int order) {
+        return order > 0 ? order : Integer.MAX_VALUE;
+    }
+
+    /** Keep a union and its children together when constructing the row order. */
+    private static void orderFamilyRelations(TreeState working, TreeState source, Comparator<Person> people) {
+        Map<String, Set<String>> parentsOf = new HashMap<>();
+        for (Relation link : working.links) if ("parent".equals(link.type)) {
+            parentsOf.computeIfAbsent(link.to, ignored -> new HashSet<>()).add(link.from);
+        }
+        Map<Set<String>, Person> firstInFamily = new HashMap<>();
+        for (var entry : parentsOf.entrySet()) {
+            Set<String> parents = entry.getValue();
+            Person first = source.people.get(entry.getKey());
+            for (String parent : parents) {
+                Person person = source.people.get(parent);
+                if (people.compare(person, first) < 0) first = person;
+            }
+            firstInFamily.merge(parents, first, (a, b) -> people.compare(a, b) <= 0 ? a : b);
+        }
+        working.links.sort(Comparator.comparingInt((Relation link) -> importPriority(link.importOrder))
+            .thenComparing(link -> {
+            if ("parent".equals(link.type)) return firstInFamily.get(parentsOf.get(link.to));
+            Person from = source.people.get(link.from), to = source.people.get(link.to);
+            Person first = people.compare(from, to) <= 0 ? from : to;
+            if ("partner".equals(link.type) || "family".equals(link.type)) {
+                return firstInFamily.getOrDefault(new HashSet<>(Arrays.asList(link.from, link.to)), first);
+            }
+            return first;
+        }, people).thenComparingInt(link -> "parent".equals(link.type) ? 1 : 0)
+            .thenComparing(layoutRelationOrder(source)));
     }
 
     private static void layoutComplete(TreeState state, boolean rebuild) {
@@ -234,7 +381,7 @@ final class TreeLayoutEngine {
         Set<String> linked = new HashSet<>();
         for (Relation relation : state.links) {
             if (relation == null) continue;
-            if (state.people.containsKey(relation.from)
+            if (!relation.from.equals(relation.to) && state.people.containsKey(relation.from)
                 && state.people.containsKey(relation.to)) {
                 linked.add(relation.from);
                 linked.add(relation.to);
@@ -252,6 +399,7 @@ final class TreeLayoutEngine {
             if (person == null || (!linked.contains(person.id) && !person.pinned) || !isValidPosition(person)) continue;
             bottom = Math.max(bottom, person.y + CARD_H);
         }
+        isolated.sort(layoutPersonOrder());
         float rowY = snap(bottom + LEVEL_GAP - CARD_H / 2f);
         float width = isolated.size() * CARD_W + Math.max(0, isolated.size() - 1) * SIBLING_GAP;
         float cursor = Math.max(MARGIN_X, snap(center - width / 2f));
@@ -318,14 +466,10 @@ final class TreeLayoutEngine {
             state.workspaceWidth = (int) SURFACE_W;
             state.workspaceHeight = (int) SURFACE_H;
             if (!reportLayoutProgress(progress, totalPeople, .11f, "Распределяем поколения")
-                || !layoutComplete(state, true, progress, totalPeople)) return cancelled;
+                || !buildFreshGeometry(state, progress, totalPeople)) return cancelled;
 
             FamilyLayoutGraph graph = FamilyLayoutGraph.from(state);
-            if (pins.isEmpty()) {
-                if (!tryPlaceSecondaryPartners(state, graph, progress, totalPeople)) return cancelled;
-                // Late row moves can put a card left of the original margin.
-                translateTreeInsideLeftBoundary(state);
-            } else {
+            if (!pins.isEmpty()) {
                 if (!reportLayoutProgress(progress, totalPeople, .98f, "Учитываем закрепления")) return cancelled;
                 LayoutSnapshot ordered = LayoutSnapshot.capture(state);
                 LayoutConstraints.Violation conflict = PinnedTreePlacement.fit(state, graph, pins);
@@ -395,43 +539,63 @@ final class TreeLayoutEngine {
             return false;
         }
 
-        // A partner with no other relatives need not determine the width and
-        // ordering of the ancestral branches. Lay those out before reserving
-        // one card slot on the other side of their shared partner.
-        TreeState core = TreeStateCopier.copy(state);
-        core.people.keySet().removeAll(secondaryPartners.keySet());
-        core.links.removeIf(link -> secondaryPartners.containsKey(link.from)
-            || secondaryPartners.containsKey(link.to));
-        core.workspaceWidth = (int) SURFACE_W;
-        core.workspaceHeight = (int) SURFACE_H;
-        for (Person person : core.people.values()) {
-            person.x = Float.NaN;
-            person.y = Float.NaN;
-        }
         RebuildProgress cancellation = progress == null ? null : new RebuildProgress() {
             @Override public boolean isCancelled() { return progress.isCancelled(); }
             @Override public void onProgress(int currentCount, int total, String detail) { }
         };
-        if (!layoutComplete(core, true, cancellation, core.people.size())) return false;
-
-        for (Map.Entry<String, SecondaryPartner> entry : secondaryPartners.entrySet()) {
-            Person shared = core.people.get(entry.getValue().sharedId());
-            Person other = core.people.get(entry.getValue().coParentId());
-            if (shared.y != other.y || shared.x == other.x) return true;
-            Person secondary = TreeStateCopier.copyPerson(state.people.get(entry.getKey()));
-            insertSecondaryPartner(core, secondary, shared, shared.x > other.x ? 1 : -1);
+        // Build the ancestry without the additional partner first. If that still
+        // interleaves households, try resolving equivalent branches in link ID order.
+        LayoutConstraints constraints = new LayoutConstraints();
+        for (boolean byLinkId : new boolean[]{false, true}) {
+            TreeState core = TreeStateCopier.copy(state);
+            core.people.keySet().removeAll(secondaryPartners.keySet());
+            core.links.removeIf(link -> secondaryPartners.containsKey(link.from)
+                || secondaryPartners.containsKey(link.to));
+            if (byLinkId) {
+                core.links.sort(Comparator.comparingInt((Relation r) -> importPriority(r.importOrder))
+                    .thenComparingInt(r -> r.id.length()).thenComparing(r -> r.id));
+                Map<String, Person> ordered = new LinkedHashMap<>();
+                ordered.put(core.rootId, core.people.get(core.rootId));
+                for (Relation relation : core.links) {
+                    ordered.putIfAbsent(relation.from, core.people.get(relation.from));
+                    ordered.putIfAbsent(relation.to, core.people.get(relation.to));
+                }
+                for (Person person : core.people.values()) ordered.putIfAbsent(person.id, person);
+                core.people.clear();
+                core.people.putAll(ordered);
+            }
+            core.workspaceWidth = (int) SURFACE_W;
+            core.workspaceHeight = (int) SURFACE_H;
+            for (Person person : core.people.values()) {
+                person.x = Float.NaN;
+                person.y = Float.NaN;
+            }
+            if (!layoutComplete(core, true, cancellation, core.people.size())) return false;
+            boolean inserted = true;
+            for (Map.Entry<String, SecondaryPartner> entry : secondaryPartners.entrySet()) {
+                Person shared = core.people.get(entry.getValue().sharedId());
+                Person other = core.people.get(entry.getValue().coParentId());
+                if (shared.y != other.y || shared.x == other.x) {
+                    inserted = false;
+                    break;
+                }
+                Person secondary = TreeStateCopier.copyPerson(state.people.get(entry.getKey()));
+                insertSecondaryPartner(core, secondary, shared, shared.x > other.x ? 1 : -1);
+            }
+            if (!inserted) continue;
+            translateTreeInsideLeftBoundary(core);
+            LayoutSnapshot candidate = LayoutSnapshot.capture(core);
+            if (!constraints.validate(graph, candidate).isValid()
+                || !SiblingContourPacking.keepsDistinctOriginsTogether(graph, current, candidate)) continue;
+            FamilyBandRepair.Quality next = FamilyBandRepair.quality(graph, candidate);
+            if (next.tears >= old.tears || next.terminalTears > old.terminalTears
+                || next.unionSlack > old.unionSlack
+                || next.cost() - old.cost() >= (old.tears - next.tears) * (CARD_W - GRID)) continue;
+            current = candidate;
+            old = next;
+            if (next.tears == 0) break;
         }
-        translateTreeInsideLeftBoundary(core);
-        LayoutSnapshot candidate = LayoutSnapshot.capture(core);
-        if (!new LayoutConstraints().validate(graph, candidate).isValid()
-            || !SiblingContourPacking.keepsDistinctOriginsTogether(graph, current, candidate)) return true;
-        FamilyBandRepair.Quality next = FamilyBandRepair.quality(graph, candidate);
-        // Count a foreign card inside a family band by its full width when
-        // trading fewer intrusions against a longer parent-to-child span.
-        if (next.tears >= old.tears || next.terminalTears > old.terminalTears
-            || next.unionSlack > old.unionSlack
-            || next.cost() - old.cost() >= (old.tears - next.tears) * (CARD_W - GRID)) return true;
-        candidate.applyTo(state);
+        current.applyTo(state);
         return true;
     }
 
@@ -1064,7 +1228,30 @@ final class TreeLayoutEngine {
         String anchorId,
         String action
     ) {
+        if (state == null || addedIds == null || addedIds.isEmpty()) return;
+        LayoutSnapshot before = LayoutSnapshot.capture(state);
         layoutAfterAddition(state, addedIds, anchorId, action, false);
+        LayoutConstraints constraints = new LayoutConstraints();
+        if (constraints.validate(FamilyLayoutGraph.from(state), LayoutSnapshot.capture(state)).isValid()) return;
+
+        TreeState originalFamily = new TreeState();
+        originalFamily.rootId = state.rootId;
+        for (Person person : state.people.values()) {
+            if (!addedIds.contains(person.id)) originalFamily.people.put(person.id, person);
+        }
+        for (Relation relation : state.links) {
+            if (!addedIds.contains(relation.from) && !addedIds.contains(relation.to)) {
+                originalFamily.links.add(relation);
+            }
+        }
+        if (constraints.validate(FamilyLayoutGraph.from(originalFamily), before).isValid()) {
+            // The local path must not break a previously valid tree. Use the same
+            // full solver as automatic arrange if a branch cannot be fitted locally.
+            if (!layoutFresh(state, null)) {
+                before.applyTo(state);
+                expandWorkspaceToFit(state);
+            }
+        }
     }
 
     private static void layoutAfterAddition(
@@ -1179,13 +1366,14 @@ final class TreeLayoutEngine {
             Person person = state.people.get(entry.getKey());
             if (person != null) person.y = entry.getValue();
         }
-        repairConsensusGenerationRows(state, relations);
+        if (!GenerationPlan.from(state).relaxed) repairConsensusGenerationRows(state, relations);
         translateTreeInsideLeftBoundary(state);
         if (!rebuildStep && state.autoArrangeOnAdd && !"partner".equals(localAction)) {
             DeterministicAdditionLayout.repair(
                 state, existingAddedIds, localAction);
             FamilyLineageCentering.improve(state, existingAddedIds);
         }
+        expandWorkspaceStartToFit(state);
         expandWorkspaceToFit(state);
     }
 

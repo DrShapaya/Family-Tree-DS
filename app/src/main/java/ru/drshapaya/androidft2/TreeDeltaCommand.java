@@ -154,6 +154,7 @@ final class TreeDeltaCommand implements TreeCommand {
                 || !Objects.equals(a.type, b.type)
                 || !Objects.equals(a.from, b.from)
                 || !Objects.equals(a.to, b.to)
+                || a.importOrder != b.importOrder
                 || !Objects.equals(a.side, b.side)
                 || !Objects.equals(a.status, b.status)) return false;
         }
@@ -178,6 +179,7 @@ final class TreeDeltaCommand implements TreeCommand {
         if (a == b) return true;
         if (a == null || b == null) return false;
         return Objects.equals(a.id, b.id)
+            && a.importOrder == b.importOrder
             && Objects.equals(a.name, b.name)
             && a.starterPlaceholder == b.starterPlaceholder
             && PersonNames.equal(a, b)

@@ -3,6 +3,7 @@ package ru.drshapaya.androidft2;
 final class Person {
     String id;
     String name = "";
+    int importOrder;
     // Explicit provenance; a real person named "Первый человек" is never a starter.
     boolean starterPlaceholder;
     String surname = "";

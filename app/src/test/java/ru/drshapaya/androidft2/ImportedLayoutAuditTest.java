@@ -124,6 +124,8 @@ public final class ImportedLayoutAuditTest {
             String id = ids.next();
             JSONObject value = people.getJSONObject(id);
             Person person = new Person(id);
+            // These reference exports include the source order the expected layout was authored against.
+            person.importOrder = state.people.size() + 1;
             person.name = value.getString("name");
             person.gender = PersonGender.normalize(value.optString("gender", ""));
             person.genderManual = value.optBoolean("genderManual");
@@ -139,8 +141,10 @@ public final class ImportedLayoutAuditTest {
         JSONArray relations = document.getJSONArray("links");
         for (int index = 0; index < relations.length(); index++) {
             JSONObject link = relations.getJSONObject(index);
-            state.links.add(new Relation(link.getString("id"), link.getString("type"),
-                link.getString("from"), link.getString("to"), link.optString("side", "right")));
+            Relation relation = new Relation(link.getString("id"), link.getString("type"),
+                link.getString("from"), link.getString("to"), link.optString("side", "right"));
+            relation.importOrder = index + 1;
+            state.links.add(relation);
         }
         state.rootId = document.getString("rootId");
         return state;

@@ -26,7 +26,7 @@ final class LayoutScorer {
         LayoutSnapshot.Bounds bounds = candidate.bounds();
         double movement = baseline == null ? 0d : candidate.totalManhattanMovementFrom(baseline);
         double mainMovement = movementOf(graph.rootId, candidate, baseline);
-        double crossings = parentLineCrossings(graph, candidate);
+        double crossings = estimatedParentLineCrossings(graph, candidate);
         double centerError = familyCenterError(graph, candidate);
         double symmetryError = symmetryError(graph, candidate);
         double siblingSpacingError = siblingSpacingError(graph, candidate);
@@ -284,7 +284,8 @@ final class LayoutScorer {
         return length;
     }
 
-    private static double parentLineCrossings(
+    /** Cheap ordering penalty for search candidates. Use FamilyLineRouter for rendered crossings. */
+    private static double estimatedParentLineCrossings(
         FamilyLayoutGraph graph,
         LayoutSnapshot snapshot
     ) {

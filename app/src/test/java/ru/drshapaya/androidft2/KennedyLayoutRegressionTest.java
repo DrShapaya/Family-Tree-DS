@@ -224,6 +224,8 @@ public final class KennedyLayoutRegressionTest {
                 String id = ids.next();
                 JSONObject value = people.getJSONObject(id);
                 Person person = new Person(id);
+                // Preserve the reference export's traversal when the layout is rebuilt from the graph.
+                person.importOrder = state.people.size() + 1;
                 person.name = value.getString("name");
                 person.bornYear = value.optString("bornYear", "");
                 person.bornMonth = value.optString("bornMonth", "");
@@ -237,8 +239,10 @@ public final class KennedyLayoutRegressionTest {
             JSONArray links = document.getJSONArray("links");
             for (int index = 0; index < links.length(); index++) {
                 JSONObject link = links.getJSONObject(index);
-                state.links.add(new Relation(link.getString("id"), link.getString("type"),
-                    link.getString("from"), link.getString("to"), link.optString("side", "right")));
+                Relation relation = new Relation(link.getString("id"), link.getString("type"),
+                    link.getString("from"), link.getString("to"), link.optString("side", "right"));
+                relation.importOrder = index + 1;
+                state.links.add(relation);
             }
             state.rootId = document.getString("rootId");
             return state;

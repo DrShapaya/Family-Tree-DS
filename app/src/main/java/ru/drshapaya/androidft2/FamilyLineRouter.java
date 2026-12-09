@@ -25,6 +25,35 @@ final class FamilyLineRouter {
     private FamilyLineRouter() {
     }
 
+    /** Counts distinct interior crossings of the orthogonal routes actually drawn. */
+    static int countCrossings(Plan plan) {
+        int count = 0;
+        for (int first = 0; first < plan.routes.size(); first++) {
+            for (int second = first + 1; second < plan.routes.size(); second++) {
+                Set<Crossing> crossings = new LinkedHashSet<>();
+                for (Segment a : plan.routes.get(first).segments) {
+                    for (Segment b : plan.routes.get(second).segments) {
+                        if ((a.x1 == a.x2) == (b.x1 == b.x2)) continue;
+                        Segment vertical = a.x1 == a.x2 ? a : b;
+                        Segment horizontal = vertical == a ? b : a;
+                        if (between(vertical.x1, horizontal.x1, horizontal.x2)
+                            && between(horizontal.y1, vertical.y1, vertical.y2)) {
+                            crossings.add(new Crossing(vertical.x1, horizontal.y1));
+                        }
+                    }
+                }
+                count += crossings.size();
+            }
+        }
+        return count;
+    }
+
+    private static boolean between(float x, float a, float b) {
+        return x > Math.min(a, b) && x < Math.max(a, b);
+    }
+
+    private record Crossing(float x, float y) {}
+
     static Plan build(TreeState state, float cardWidth, float cardHeight, float grid) {
         return build(state, cardWidth, cardHeight, grid, null);
     }

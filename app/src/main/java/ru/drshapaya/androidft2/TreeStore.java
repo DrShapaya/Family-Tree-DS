@@ -343,6 +343,7 @@ final class TreeStore {
                 String to = remapId(idMap, item.optString("to", ""));
                 if (!state.people.containsKey(from) || !state.people.containsKey(to) || from.equals(to)) continue;
                 Relation relation = new Relation(item.optString("id", makeId("l")), type, from, to, item.optString("side", "right"));
+                relation.importOrder = Math.max(0, item.optInt("importOrder"));
                 relation.status = PartnerStatus.normalize(item.optString("status", ""));
                 state.links.add(relation);
             }
@@ -374,6 +375,7 @@ final class TreeStore {
         for (Person person : state.people.values()) {
             JSONObject item = new JSONObject();
             item.put("id", person.id);
+            if (person.importOrder > 0) item.put("importOrder", person.importOrder);
             item.put("name", person.name);
             item.put("starterPlaceholder", person.starterPlaceholder);
             item.put("surname", person.surname).put("givenName", person.givenName).put("patronymic", person.patronymic);
@@ -414,6 +416,7 @@ final class TreeStore {
                 .put("from", relation.from)
                 .put("to", relation.to)
                 .put("side", "left".equals(relation.side) ? "left" : "right");
+            if (relation.importOrder > 0) link.put("importOrder", relation.importOrder);
             String status = PartnerStatus.normalize(relation.status);
             if (!status.isEmpty()) link.put("status", status);
             links.put(link);
@@ -604,6 +607,7 @@ final class TreeStore {
 
     private static Person parsePerson(String key, JSONObject item, int index) {
         Person person = new Person(item.optString("id", key));
+        person.importOrder = Math.max(0, item.optInt("importOrder"));
         person.name = safeText(item.optString("name", "Без имени"), 480);
         person.starterPlaceholder = item.optBoolean("starterPlaceholder", false);
         person.surname = safeText(item.optString("surname", ""), 160);

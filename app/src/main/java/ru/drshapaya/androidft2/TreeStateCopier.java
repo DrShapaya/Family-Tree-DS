@@ -51,6 +51,7 @@ final class TreeStateCopier {
         if (source == null) return target;
         target.searchCache = source.searchCache;
         target.name = source.name;
+        target.importOrder = source.importOrder;
         target.starterPlaceholder = source.starterPlaceholder;
         PersonNames.copy(source, target);
         target.born = source.born;
@@ -83,6 +84,7 @@ final class TreeStateCopier {
 
     static Relation copyRelation(Relation source) {
         Relation copy = new Relation(source.id, source.type, source.from, source.to, source.side);
+        copy.importOrder = source.importOrder;
         copy.status = source.status;
         return copy;
     }

@@ -71,7 +71,9 @@ final class FamilyBandRepair {
             Unit unit = new Unit(); ArrayDeque<String> queue = new ArrayDeque<>(); queue.add(id);
             while (!queue.isEmpty()) {
                 String next = queue.removeFirst(); if (byPerson.containsKey(next)) continue;
-                if (before.positionOf(next).y != before.positionOf(id).y) return null;
+                // In relaxed generation plans a partnership can span rows.
+                // Its horizontal constraints cannot join the two row units.
+                if (before.positionOf(next).y != before.positionOf(id).y) continue;
                 byPerson.put(next, unit); unit.ids.add(next);
                 for (FamilyLayoutGraph.PartnerUnit pair : graph.partnerUnitsOf(next)) queue.addAll(pair.people);
             }
@@ -198,7 +200,7 @@ final class FamilyBandRepair {
         }
         for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
             Band parent = byPerson.get(family.parents.get(0)).band;
-            for (String id : family.parents) if (byPerson.get(id).band != parent) return null;
+            if (family.parents.stream().anyMatch(id -> byPerson.get(id).band != parent)) continue;
             Collection<String> anchor = family.children;
             List<String> leaves = leaves(graph, family);
             float oldParent = FamilyAnchorProjection.average(family.parents, before);
@@ -412,9 +414,11 @@ final class FamilyBandRepair {
         for (String id : graph.people.keySet()) {
             if (visited.contains(id)) continue;
             Set<String> household = new HashSet<>(); ArrayDeque<String> queue = new ArrayDeque<>(); queue.add(id);
+            float row = snapshot.positionOf(id).y;
             float lo = Float.POSITIVE_INFINITY, hi = Float.NEGATIVE_INFINITY;
             while (!queue.isEmpty()) {
-                String next = queue.removeFirst(); if (!household.add(next)) continue;
+                String next = queue.removeFirst();
+                if (snapshot.positionOf(next).y != row || !household.add(next)) continue;
                 visited.add(next); lo = Math.min(lo, snapshot.positionOf(next).x); hi = Math.max(hi, snapshot.positionOf(next).x + W);
                 for (FamilyLayoutGraph.PartnerUnit pair : graph.partnerUnitsOf(next)) queue.addAll(pair.people);
             }
@@ -422,7 +426,9 @@ final class FamilyBandRepair {
         }
         for (FamilyLayoutGraph.PartnerUnit pair : graph.partnerUnits) if (pair.people.size() == 2) {
             Iterator<String> iterator = pair.people.iterator();
-            result.unionSlack += Math.max(0, Math.abs(snapshot.positionOf(iterator.next()).x - snapshot.positionOf(iterator.next()).x) - W - G);
+            LayoutSnapshot.Position first = snapshot.positionOf(iterator.next());
+            LayoutSnapshot.Position second = snapshot.positionOf(iterator.next());
+            if (first.y == second.y) result.unionSlack += Math.max(0, Math.abs(first.x - second.x) - W - G);
         }
         for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
             float parent = FamilyAnchorProjection.average(family.parents, snapshot);

@@ -6,6 +6,8 @@ final class Relation {
     String from;
     String to;
     String side = "right";
+    /** Encounter order for links supplied by an ordered import. Zero means no preference. */
+    int importOrder;
     /** Partner links only: see {@link PartnerStatus}. */
     String status = PartnerStatus.PARTNERS;
 
