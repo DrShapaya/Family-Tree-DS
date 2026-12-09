@@ -85,6 +85,9 @@ public final class UserTreeSortingAuditTest {
                     - TreeLayoutEngine.CARD_W;
                 row.put("reportedPartnerGap", gap);
                 if (gap != TreeLayoutEngine.GRID) failures.add(name + " split couple: " + gap);
+                if (row.getJSONObject("after").getInt("tears") > 27) {
+                    failures.add(name + " interleaved families regressed");
+                }
             }
             if (original.people.size() < 201) {
                 TreeState augmented = TreeStateCopier.copy(original);
