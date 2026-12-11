@@ -85,6 +85,15 @@ public final class UserTreeSortingAuditTest {
                     - TreeLayoutEngine.CARD_W;
                 row.put("reportedPartnerGap", gap);
                 if (gap != TreeLayoutEngine.GRID) failures.add(name + " split couple: " + gap);
+                Set<String> siblings = Set.of("p_mrc9br2r_qdhikr", "p_mrcb97fv_w02d5s");
+                float siblingSpan = Math.abs(x(arranged, "p_mrc9br2r_qdhikr") - x(arranged, "p_mrcb97fv_w02d5s"));
+                int intrusions = FamilyBandRepair.intrusions(FamilyLayoutGraph.from(arranged),
+                    LayoutSnapshot.capture(arranged), siblings);
+                row.put("reportedSiblingSpan", siblingSpan).put("reportedSiblingIntrusions", intrusions);
+                if (intrusions > 6 || (intrusions == 6 && siblingSpan > 3920)) {
+                    failures.add(name + " gap between the reported siblings: " + siblingSpan
+                        + ", intrusions: " + intrusions);
+                }
                 if (row.getJSONObject("after").getInt("tears") > 27) {
                     failures.add(name + " interleaved families regressed");
                 }

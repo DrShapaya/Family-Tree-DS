@@ -18,8 +18,11 @@ final class FamilyRowUnmixing {
     private static final float WIDTH = TreeLayoutEngine.CARD_W;
     private static final float BRANCH_GAP = 5 * GRID;
     private static final float MAX_SHIFT = 8 * (WIDTH + BRANCH_GAP);
+    private static final float LARGE_GAP = 3 * BRANCH_GAP;
     private static final int MAX_BRANCH_CARDS = 18;
     private static final int MAX_PASSES = 4;
+    private static final int MAX_FIRST_MOVES = 24;
+    private static final int MAX_SECOND_SHIFTS = 8;
 
     private FamilyRowUnmixing() {}
 
@@ -49,13 +52,17 @@ final class FamilyRowUnmixing {
         if (mixed.isEmpty()) return before;
 
         Set<Set<String>> groups = new LinkedHashSet<>();
+        Set<Set<String>> seeds = new HashSet<>();
         for (Band band : mixed) {
             Metrics m = original.get(band);
             for (String id : rows.byY.get(band.row)) {
                 float x = before.positionOf(id).x;
                 if (x < m.left || x > m.right) continue;
                 Set<String> household = rows.households.get(id);
-                addGroup(state, graph, groups, household);
+                if (seeds.add(household)) {
+                    addGroup(state, graph, groups, household);
+                    addCenteredContour(state, groups, household, rows, original);
+                }
                 // Terminal siblings can move as one intact strip.
                 Band origin = rows.byChild.get(id);
                 if (origin != null && origin.singleRow && origin.terminal
@@ -67,26 +74,135 @@ final class FamilyRowUnmixing {
 
         LayoutSnapshot best = before;
         double bestGain = 0;
+        LayoutSnapshot compacted = before;
+        double bestCompaction = 0;
+        List<Trial> trials = new ArrayList<>();
         for (Set<String> group : groups) {
-            Set<Float> affectedRows = new HashSet<>();
-            for (String id : group) affectedRows.add(before.positionOf(id).y);
-            List<Band> affectedBands = new ArrayList<>();
-            for (Band band : rows.bands) {
-                if (affectedRows.contains(band.row) || !Collections.disjoint(group, band.family.parents)
-                    || !Collections.disjoint(group, band.family.children)) affectedBands.add(band);
-            }
+            List<Band> affectedBands = affectedBands(rows, before, group);
             for (float dx : possibleShifts(before, rows, group)) {
                 LayoutSnapshot candidate = before.shifted(group, dx, 0);
-                double gain = gain(affectedBands, original, before, candidate, group.size() * Math.abs(dx));
-                if (gain <= bestGain || !constraints.validate(graph, candidate).isValid()
-                    || !keepsSiblingOrder(graph, before, candidate)
-                    || !TerminalSiblingBands.keepsOriginOrder(graph, before, candidate)
-                    || !FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, candidate)) continue;
-                bestGain = gain;
-                best = candidate;
+                float movement = group.size() * Math.abs(dx);
+                double gain = gain(affectedBands, original, before, candidate, movement, best == before);
+                if (gain > bestGain && validMove(graph, constraints, before, candidate)) {
+                    bestGain = gain;
+                    best = candidate;
+                } else if (best == before) {
+                    if (-gain > bestCompaction && validMove(graph, constraints, before, candidate)) {
+                        bestCompaction = -gain;
+                        compacted = candidate;
+                    }
+                    if (gain >= 0) addTrial(trials, group, dx, candidate, movement, affectedBands, original);
+                }
             }
         }
-        return best;
+        if (best != before) return best;
+
+        // Check the completed move against the original layout. Moving a family
+        // first can pull it away from its parents until the junction follows.
+        for (Trial trial : trials) {
+            if (!validMove(graph, constraints, before, trial.intermediate)) continue;
+            Set<Set<String>> followers = new LinkedHashSet<>();
+            for (Band band : affectedBands(rows, before, trial.group)) {
+                boolean sharesJunction = !Collections.disjoint(trial.group, band.family.children)
+                    || !Collections.disjoint(trial.group, band.family.parents);
+                if (!sharesJunction && band.measure(trial.intermediate).intrusions <= original.get(band).intrusions) continue;
+                for (String parent : band.family.parents)
+                    addGroup(state, graph, followers, rows.households.get(parent));
+                for (String child : band.family.children)
+                    addGroup(state, graph, followers, rows.households.get(child));
+                if (band.terminal) addGroup(state, graph, followers, band.family.children);
+            }
+            for (Set<String> group : followers) {
+                if (!Collections.disjoint(group, trial.group)) continue;
+                Set<String> combined = new LinkedHashSet<>(group);
+                combined.addAll(trial.group);
+                List<Band> affected = affectedBands(rows, before, combined);
+                List<Float> nearby = possibleShifts(trial.intermediate, rows, group);
+                Set<Float> shifts = new LinkedHashSet<>();
+                shifts.add(trial.shift);
+                LayoutSnapshot oneStep = trial.intermediate.shifted(group, GRID, 0);
+                for (Band band : affected) {
+                    if (Collections.disjoint(group, band.family.parents)
+                        && Collections.disjoint(group, band.family.children)) continue;
+                    float error = band.centerOffset(trial.intermediate);
+                    float perGrid = band.centerOffset(oneStep) - error;
+                    if (perGrid == 0) continue;
+                    shifts.add(TreeLayoutEngine.snap(-error * GRID / perGrid));
+                }
+                shifts.addAll(nearby.subList(0, Math.min(MAX_SECOND_SHIFTS, nearby.size())));
+                for (float dx : shifts) {
+                    if (Math.abs(dx) < GRID || Math.abs(dx) > MAX_SHIFT) continue;
+                    LayoutSnapshot candidate = trial.intermediate.shifted(group, dx, 0);
+                    float movement = trial.movement + group.size() * Math.abs(dx);
+                    double gain = gain(affected, original, before, candidate, movement, false);
+                    if (gain <= bestGain || !validMove(graph, constraints, before, candidate)) continue;
+                    bestGain = gain;
+                    best = candidate;
+                }
+            }
+        }
+        return best == before ? compacted : best;
+    }
+
+    private static void addCenteredContour(TreeState state, Set<Set<String>> groups,
+        Set<String> household, FamilyRows rows, Map<Band, Metrics> original) {
+        if (household.size() > MAX_BRANCH_CARDS || fixed(state, household)) return;
+        Set<String> contour = new LinkedHashSet<>(household);
+        boolean expanded;
+        do {
+            expanded = false;
+            for (Band band : rows.bands) {
+                Metrics previous = original.get(band);
+                if (!band.singleRow || previous.centerError > GRID / 2 || previous.intrusions > 0) continue;
+                if (!contour.containsAll(band.family.parents)
+                    && Collections.disjoint(contour, band.family.children)) continue;
+                for (String id : band.family.parents) expanded |= contour.addAll(rows.households.get(id));
+                for (String id : band.family.children) expanded |= contour.addAll(rows.households.get(id));
+                if (contour.size() > MAX_BRANCH_CARDS || fixed(state, contour)) return;
+            }
+        } while (expanded);
+        groups.add(contour);
+    }
+
+    private static List<Band> affectedBands(FamilyRows rows, LayoutSnapshot before, Set<String> group) {
+        Set<Float> affectedRows = new HashSet<>();
+        for (String id : group) affectedRows.add(before.positionOf(id).y);
+        List<Band> affected = new ArrayList<>();
+        for (Band band : rows.bands) {
+            if (affectedRows.contains(band.row) || !Collections.disjoint(group, band.family.parents)
+                || !Collections.disjoint(group, band.family.children)) affected.add(band);
+        }
+        return affected;
+    }
+
+    private static void addTrial(List<Trial> trials, Set<String> group, float dx, LayoutSnapshot candidate, float movement,
+        List<Band> affected, Map<Band, Metrics> original) {
+        int removed = 0;
+        int introduced = 0;
+        double penalty = 0;
+        for (Band band : affected) {
+            Metrics previous = original.get(band);
+            Metrics next = band.measure(candidate);
+            int change = previous.intrusions - next.intrusions;
+            removed += Math.max(0, change);
+            introduced += Math.max(0, -change);
+            penalty += Math.max(0, next.detached - previous.detached)
+                + Math.max(0, next.centerError - previous.centerError) / 2;
+        }
+        if (removed == 0) return;
+        double priority = (removed - introduced) * (WIDTH + BRANCH_GAP) - penalty / 4 - movement / 32d;
+        if (trials.size() == MAX_FIRST_MOVES && trials.get(trials.size() - 1).priority >= priority) return;
+        trials.add(new Trial(group, dx, candidate, movement, priority));
+        trials.sort(Comparator.comparingDouble(Trial::priority).reversed());
+        if (trials.size() > MAX_FIRST_MOVES) trials.remove(trials.size() - 1);
+    }
+
+    private static boolean validMove(FamilyLayoutGraph graph, LayoutConstraints constraints,
+        LayoutSnapshot before, LayoutSnapshot candidate) {
+        return constraints.validate(graph, candidate).isValid()
+            && keepsSiblingOrder(graph, before, candidate)
+            && TerminalSiblingBands.keepsOriginOrder(graph, before, candidate)
+            && FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, candidate);
     }
 
     private static void addGroup(TreeState state, FamilyLayoutGraph graph, Set<Set<String>> groups,
@@ -160,9 +276,10 @@ final class FamilyRowUnmixing {
     }
 
     private static double gain(List<Band> affected, Map<Band, Metrics> original, LayoutSnapshot before,
-        LayoutSnapshot candidate, float movement) {
+        LayoutSnapshot candidate, float movement, boolean compact) {
         int removed = 0;
         double centerChange = 0;
+        boolean worsensAttachment = false;
         for (Band band : affected) {
             Metrics old = original.get(band);
             Metrics next = band.measure(candidate);
@@ -171,8 +288,27 @@ final class FamilyRowUnmixing {
                 || !band.keepsChildOrder(before, candidate)) return 0;
             removed += old.intrusions - next.intrusions;
             centerChange += next.centerError - old.centerError;
+            worsensAttachment |= next.detached > old.detached;
         }
-        if (removed == 0) return 0;
+        if (removed == 0) {
+            // Some interleavings cannot be removed safely. Close unused space
+            // within those rows without lengthening another family's junction.
+            if (!compact || worsensAttachment) return 0;
+            double gapReduction = 0;
+            for (Band band : affected) {
+                Metrics old = original.get(band);
+                if (old.intrusions < 2 || !band.singleRow) continue;
+                Metrics next = band.measure(candidate);
+                float spanReduction = (old.right - old.left) - (next.right - next.left);
+                if (spanReduction < 0) return 0;
+                float previousGap = band.largestGap(before, old);
+                float nextGap = band.largestGap(candidate, next);
+                if (nextGap > previousGap) return 0;
+                gapReduction += Math.min(spanReduction, Math.max(0, previousGap - Math.max(LARGE_GAP, nextGap)));
+            }
+            if (gapReduction < 2 * GRID) return 0;
+            return -Math.max(0, gapReduction - Math.max(0, centerChange) - movement / 16d);
+        }
         // Save enough room for at least one card per removed intrusion to
         // justify changes in the affected centering and total movement.
         return removed * (WIDTH + BRANCH_GAP) - Math.max(0, centerChange) * .75 - movement / 32d;
@@ -190,6 +326,7 @@ final class FamilyRowUnmixing {
     }
 
     private record Interval(float left, float right) {}
+    private record Trial(Set<String> group, float shift, LayoutSnapshot intermediate, float movement, double priority) {}
     private record Metrics(float left, float right, int intrusions, float centerError, float detached) {}
 
     private static final class FamilyRows {
@@ -216,6 +353,7 @@ final class FamilyRowUnmixing {
     private static final class Band {
         final FamilyLayoutGraph.ParentFamily family;
         final List<String> foreign;
+        final List<String> rowCards;
         final float row;
         final boolean singleRow;
         final boolean terminal;
@@ -228,8 +366,23 @@ final class FamilyRowUnmixing {
                 && !graph.childrenByParent.containsKey(id) && !graph.hasIndependentSibling(id));
             Set<String> own = new HashSet<>();
             for (String id : family.children) own.addAll(rows.households.get(id));
-            foreign = new ArrayList<>(rows.byY.get(row));
+            rowCards = rows.byY.get(row);
+            foreign = new ArrayList<>(rowCards);
             foreign.removeAll(own);
+        }
+
+        float largestGap(LayoutSnapshot snapshot, Metrics extent) {
+            List<Float> positions = new ArrayList<>();
+            for (String id : rowCards) {
+                float x = snapshot.positionOf(id).x;
+                if (x >= extent.left && x <= extent.right) positions.add(x);
+            }
+            Collections.sort(positions);
+            float largest = 0;
+            for (int i = 1; i < positions.size(); i++) {
+                largest = Math.max(largest, positions.get(i) - positions.get(i - 1) - WIDTH);
+            }
+            return largest;
         }
 
         Metrics measure(LayoutSnapshot snapshot) {
@@ -261,6 +414,11 @@ final class FamilyRowUnmixing {
                 previous = x;
             }
             return true;
+        }
+
+        float centerOffset(LayoutSnapshot snapshot) {
+            return FamilyAnchorProjection.average(family.parents, snapshot)
+                - FamilyAnchorProjection.spanCenter(family.children, snapshot);
         }
     }
 }
