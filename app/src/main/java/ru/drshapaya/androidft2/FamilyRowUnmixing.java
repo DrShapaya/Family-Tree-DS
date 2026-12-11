@@ -26,11 +26,11 @@ final class FamilyRowUnmixing {
 
     private FamilyRowUnmixing() {}
 
-    static void improve(TreeState state, FamilyLayoutGraph graph) {
+    static boolean improve(TreeState state, FamilyLayoutGraph graph) {
         LayoutSnapshot initial = LayoutSnapshot.capture(state);
         LayoutSnapshot current = initial;
         LayoutConstraints constraints = new LayoutConstraints();
-        if (!constraints.validate(graph, current).isValid()) return;
+        if (!constraints.validate(graph, current).isValid()) return false;
         FamilyRows rows = new FamilyRows(graph, current);
         for (int pass = 0; pass < MAX_PASSES; pass++) {
             LayoutSnapshot next = bestMove(state, graph, constraints, rows, current);
@@ -38,6 +38,7 @@ final class FamilyRowUnmixing {
             current = next;
         }
         if (current != initial) current.applyTo(state);
+        return current != initial;
     }
 
     private static LayoutSnapshot bestMove(TreeState state, FamilyLayoutGraph graph,
@@ -200,6 +201,7 @@ final class FamilyRowUnmixing {
     private static boolean validMove(FamilyLayoutGraph graph, LayoutConstraints constraints,
         LayoutSnapshot before, LayoutSnapshot candidate) {
         return constraints.validate(graph, candidate).isValid()
+            && FamilyAnchorProjection.preservesRowGaps(graph, before, candidate)
             && keepsSiblingOrder(graph, before, candidate)
             && TerminalSiblingBands.keepsOriginOrder(graph, before, candidate)
             && FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, candidate);

@@ -26,18 +26,79 @@ final class FamilyContourCompaction {
         LayoutSnapshot current = LayoutSnapshot.capture(state);
         if (!constraints.validate(graph, current).isValid()) return;
         current = closeSplitCouples(state, graph, constraints, current);
-        List<FamilyLayoutGraph.ParentFamily> families = new ArrayList<>(graph.parentFamilies);
-        LayoutSnapshot initial = current;
-        families.sort(Comparator.comparingDouble((FamilyLayoutGraph.ParentFamily family) ->
-            initial.positionOf(family.children.iterator().next()).y).reversed());
-        for (FamilyLayoutGraph.ParentFamily family : families) {
-            current = closeChildGap(state, graph, constraints, current, family);
-        }
+        List<FamilyLayoutGraph.ParentFamily> families = bottomFirst(graph, current);
+        current = closeChildGaps(state, graph, constraints, current, families);
         for (FamilyLayoutGraph.ParentFamily family : families) {
             current = alignIndependentParents(state, graph, constraints, current, family);
         }
         current = closeExteriorCorridor(state, graph, constraints, current);
         current.applyTo(state);
+    }
+
+    static void closeRemainingChildGaps(TreeState state, FamilyLayoutGraph graph) {
+        LayoutConstraints constraints = new LayoutConstraints();
+        LayoutSnapshot current = LayoutSnapshot.capture(state);
+        if (constraints.validate(graph, current).isValid()) {
+            List<FamilyLayoutGraph.ParentFamily> families = bottomFirst(graph, current);
+            current = closeChildGaps(state, graph, constraints, current, families);
+            for (FamilyLayoutGraph.ParentFamily family : families) {
+                current = closeHalfSiblingGap(state, graph, constraints, current, family);
+            }
+            current.applyTo(state);
+        }
+    }
+
+    private static LayoutSnapshot closeHalfSiblingGap(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot before, FamilyLayoutGraph.ParentFamily family) {
+        Set<String> terminal = new LinkedHashSet<>(terminalChildren(graph, family));
+        if (terminal.size() < 2 || terminal.size() == family.children.size()) return before;
+        if (terminal.stream().anyMatch(id -> fixed(state, id)
+            || graph.hasIndependentSibling(id))) return before;
+
+        List<String> leaves = ordered(terminal, before);
+        LayoutSnapshot.Position first = before.positionOf(leaves.get(0));
+        LayoutSnapshot.Position last = before.positionOf(leaves.get(leaves.size() - 1));
+        if (last.x - first.x != (leaves.size() - 1) * STEP
+            || leaves.stream().anyMatch(id -> before.positionOf(id).y != first.y)) return before;
+        float anchor = FamilyAnchorProjection.average(family.parents, before) - WIDTH / 2;
+        float center = (first.x + last.x) / 2;
+        if (Math.abs(anchor - center) < LARGE_GAP) return before;
+
+        int direction = anchor < center ? -1 : 1;
+        float target = Math.abs(anchor - center);
+        boolean hasHalfSibling = false;
+        for (String parent : family.parents) {
+            for (String child : graph.childrenByParent.get(parent)) {
+                if (family.children.contains(child) || graph.childrenByParent.containsKey(child)
+                    || graph.partnerHousehold(Collections.singleton(child)).size() != 1) continue;
+                LayoutSnapshot.Position peer = before.positionOf(child);
+                float distance = direction * (peer.x - (direction < 0 ? first.x : last.x)) - WIDTH;
+                if (peer.y != first.y || distance < LARGE_GAP) continue;
+                hasHalfSibling = true;
+                target = Math.min(target, distance - GAP);
+            }
+        }
+        if (!hasHalfSibling) return before;
+        float shift = Math.min(TreeLayoutEngine.snap(target), clearance(before, terminal, direction, Collections.emptySet()));
+        if (shift < GRID) return before;
+        LayoutSnapshot after = before.shifted(terminal, direction * shift, 0);
+        return keepsCenteredTerminalBands(graph, before, after)
+            && constraints.validate(graph, after).isValid() ? after : before;
+    }
+
+    private static List<FamilyLayoutGraph.ParentFamily> bottomFirst(FamilyLayoutGraph graph, LayoutSnapshot snapshot) {
+        List<FamilyLayoutGraph.ParentFamily> families = new ArrayList<>(graph.parentFamilies);
+        families.sort(Comparator.comparingDouble((FamilyLayoutGraph.ParentFamily family) ->
+            snapshot.positionOf(family.children.iterator().next()).y).reversed());
+        return families;
+    }
+
+    private static LayoutSnapshot closeChildGaps(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot current, List<FamilyLayoutGraph.ParentFamily> families) {
+        for (FamilyLayoutGraph.ParentFamily family : families) {
+            current = closeChildGap(state, graph, constraints, current, family);
+        }
+        return current;
     }
 
     /** A junction can connect two parts of an exterior branch through a fixed
@@ -164,8 +225,9 @@ final class FamilyContourCompaction {
             if (a.y != b.y || b.x - a.x <= STEP + LARGE_GAP) continue;
             LayoutSnapshot best = current;
             double bestCost = Double.POSITIVE_INFINITY;
-            for (float leftX : coupleSlots(current, left, right, a, b)) {
-                if ((fixed(state, left) && leftX != a.x) || (fixed(state, right) && leftX + STEP != b.x)) continue;
+            boolean fixedLeft = fixed(state, left), fixedRight = fixed(state, right);
+            if (fixedLeft && fixedRight) continue;
+            for (float leftX : coupleSlots(current, left, right, a, b, fixedLeft, fixedRight)) {
                 Map<String, Float> positions = new HashMap<>();
                 positions.put(left, leftX);
                 positions.put(right, leftX + STEP);
@@ -187,9 +249,9 @@ final class FamilyContourCompaction {
     }
 
     private static Set<Float> coupleSlots(LayoutSnapshot snapshot, String left, String right,
-        LayoutSnapshot.Position a, LayoutSnapshot.Position b) {
-        float target = TreeLayoutEngine.snap((a.x + b.x - STEP) / 2);
-        Set<Float> slots = new LinkedHashSet<>(Arrays.asList(a.x, b.x - STEP, target));
+        LayoutSnapshot.Position a, LayoutSnapshot.Position b, boolean fixedLeft, boolean fixedRight) {
+        float target = fixedLeft ? a.x : fixedRight ? b.x - STEP : TreeLayoutEngine.snap((a.x + b.x - STEP) / 2);
+        Set<Float> slots = new LinkedHashSet<>();
         List<Float> obstacles = new ArrayList<>();
         for (var entry : snapshot.positions.entrySet()) {
             if (entry.getValue().y == a.y && !entry.getKey().equals(left) && !entry.getKey().equals(right)) {
@@ -197,13 +259,14 @@ final class FamilyContourCompaction {
             }
         }
         Collections.sort(obstacles);
-        float start = Math.max(snapshot.workspaceLeft, a.x - STEP);
+        float start = fixedLeft || fixedRight ? target : Math.max(snapshot.workspaceLeft, a.x - STEP);
+        float end = fixedLeft || fixedRight ? target : b.x;
         for (float obstacle : obstacles) {
-            addCoupleSlot(slots, start, Math.min(b.x, obstacle - 2 * STEP), target);
-            start = Math.max(start, obstacle + STEP);
-            if (start > b.x) break;
+            addCoupleSlot(slots, start, Math.min(end, obstacle - STEP - WIDTH - GAP), target);
+            start = Math.max(start, obstacle + WIDTH + GAP);
+            if (start > end) break;
         }
-        addCoupleSlot(slots, start, b.x, target);
+        addCoupleSlot(slots, start, end, target);
         return slots;
     }
 

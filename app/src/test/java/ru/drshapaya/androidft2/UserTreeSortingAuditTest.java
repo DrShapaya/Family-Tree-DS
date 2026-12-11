@@ -90,13 +90,25 @@ public final class UserTreeSortingAuditTest {
                 int intrusions = FamilyBandRepair.intrusions(FamilyLayoutGraph.from(arranged),
                     LayoutSnapshot.capture(arranged), siblings);
                 row.put("reportedSiblingSpan", siblingSpan).put("reportedSiblingIntrusions", intrusions);
-                if (intrusions > 6 || (intrusions == 6 && siblingSpan > 3920)) {
+                // Allow the four extra grid cells restored between the two neighboring couples.
+                if (intrusions > 6 || (intrusions == 6 && siblingSpan > 4080)) {
                     failures.add(name + " gap between the reported siblings: " + siblingSpan
                         + ", intrusions: " + intrusions);
                 }
                 if (row.getJSONObject("after").getInt("tears") > 27) {
                     failures.add(name + " interleaved families regressed");
                 }
+                float acrossCouples = x(arranged, "p_mrgi2gc8_ow11t2") - x(arranged, "p_mrc9br2r_qdhikr")
+                    - TreeLayoutEngine.CARD_W;
+                float rightBranchGap = x(arranged, "p_mrggude5_xyj2ra") - x(arranged, "p_mrgivlw0_mfb89x")
+                    - TreeLayoutEngine.CARD_W;
+                row.put("reportedCoupleSeparation", acrossCouples).put("reportedRightBranchGap", rightBranchGap);
+                if (acrossCouples < 5 * TreeLayoutEngine.GRID) failures.add(name + " neighboring couples are too close");
+                if (rightBranchGap > 5 * TreeLayoutEngine.GRID) failures.add(name + " right branch remains separated");
+                float halfSiblingGap = Math.abs(x(arranged, "p_mrgghfca_zt4nru") - x(arranged, "p_mrc9ls8m_p211v0"))
+                    - TreeLayoutEngine.CARD_W;
+                row.put("reportedHalfSiblingGap", halfSiblingGap);
+                if (halfSiblingGap > 1480) failures.add(name + " half-sibling gap did not shrink");
                 TreeState alternateRoot = TreeStateCopier.copy(original);
                 String root = alternateRoot.people.keySet().iterator().next();
                 alternateRoot.rootId = root;
