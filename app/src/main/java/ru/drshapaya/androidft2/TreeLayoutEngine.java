@@ -166,9 +166,8 @@ final class TreeLayoutEngine {
         if (!tryPlaceSecondaryPartners(state, graph, progress, totalPeople)) return false;
         improveFamilyQuality(state, graph);
         FamilyContourCompaction.improve(state, graph);
-        if (FamilyRowUnmixing.improve(state, graph)) {
-            FamilyContourCompaction.closeRemainingChildGaps(state, graph);
-        }
+        boolean rowsImproved = FamilyRowUnmixing.improve(state, graph);
+        FamilyContourCompaction.finish(state, graph, rowsImproved);
         translateTreeInsideLeftBoundary(state);
         return true;
     }

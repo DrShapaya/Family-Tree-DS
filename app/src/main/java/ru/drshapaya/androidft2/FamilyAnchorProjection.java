@@ -211,6 +211,11 @@ final class FamilyAnchorProjection {
     }
 
     static boolean preservesRowGaps(FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after) {
+        return preservesRowGaps(graph, before, after, Collections.emptySet());
+    }
+
+    static boolean preservesRowGaps(FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after,
+        Set<String> compactSiblings) {
         List<String> ids = new ArrayList<>(graph.people.keySet());
         ids.sort(Comparator.comparingDouble(id -> after.positionOf(id).x));
         for (int i = 0; i < ids.size(); i++) for (int j = i + 1; j < ids.size(); j++) {
@@ -229,7 +234,7 @@ final class FamilyAnchorProjection {
                 && graph.childrenByParent.getOrDefault(b, Collections.emptySet()).isEmpty();
             boolean siblings = (!parents.isEmpty() && parents.equals(graph.parentsByChild.get(b)))
                 || graph.siblingsByPerson.getOrDefault(a, Collections.emptySet()).contains(b);
-            if (plain && siblings) continue;
+            if (plain && (siblings || (compactSiblings.contains(a) && compactSiblings.contains(b)))) continue;
             float old = Math.abs(before.positionOf(a).x - before.positionOf(b).x) - W;
             if (gap < Math.min(GAP, old) - .5f) return false;
         }

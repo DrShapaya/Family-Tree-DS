@@ -35,17 +35,120 @@ final class FamilyContourCompaction {
         current.applyTo(state);
     }
 
-    static void closeRemainingChildGaps(TreeState state, FamilyLayoutGraph graph) {
+    static void finish(TreeState state, FamilyLayoutGraph graph, boolean rowsImproved) {
         LayoutConstraints constraints = new LayoutConstraints();
         LayoutSnapshot current = LayoutSnapshot.capture(state);
         if (constraints.validate(graph, current).isValid()) {
-            List<FamilyLayoutGraph.ParentFamily> families = bottomFirst(graph, current);
-            current = closeChildGaps(state, graph, constraints, current, families);
-            for (FamilyLayoutGraph.ParentFamily family : families) {
-                current = closeHalfSiblingGap(state, graph, constraints, current, family);
+            if (rowsImproved) {
+                List<FamilyLayoutGraph.ParentFamily> families = bottomFirst(graph, current);
+                current = closeChildGaps(state, graph, constraints, current, families);
+                for (FamilyLayoutGraph.ParentFamily family : families) {
+                    current = closeHalfSiblingGap(state, graph, constraints, current, family);
+                }
             }
+            current = closeOuterAncestry(state, graph, constraints, current);
             current.applyTo(state);
         }
+    }
+
+    private static LayoutSnapshot closeOuterAncestry(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot current) {
+        for (int pass = 0; pass < 3; pass++) {
+            LayoutSnapshot next = compactOuterAncestry(state, graph, constraints, current);
+            if (next == current) break;
+            current = next;
+        }
+        return current;
+    }
+
+    private static LayoutSnapshot compactOuterAncestry(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot before) {
+        List<String> sorted = ordered(before.positions.keySet(), before);
+        float rightEdge = Float.NEGATIVE_INFINITY;
+        float rootX = before.positionOf(graph.rootId).x;
+        LayoutSnapshot best = before;
+        double bestCost = cost(graph, before);
+        for (int i = 0; i < sorted.size(); i++) {
+            float x = before.positionOf(sorted.get(i)).x;
+            if (i > 0 && x >= rightEdge + GAP) {
+                boolean rootOnLeft = rootX < x;
+                Set<String> moving = new LinkedHashSet<>(rootOnLeft ? sorted.subList(i, sorted.size()) : sorted.subList(0, i));
+                if (moving.stream().noneMatch(id -> fixed(state, id)) && isOuterAncestry(graph, before, moving)) {
+                    int direction = rootOnLeft ? -1 : 1;
+                    float room = clearance(before, moving, direction, Collections.emptySet());
+                    // The preceding rows can fit even when a cross-generation junction
+                    // prevents using the full clearance to the next card in the row.
+                    for (float dx = Math.min(room, 12 * (WIDTH + GAP)); dx >= LARGE_GAP; dx -= GRID) {
+                        LayoutSnapshot candidate = before.shifted(moving, direction * dx, 0);
+                        double candidateCost = cost(graph, candidate);
+                        if (candidateCost >= bestCost
+                            || !TerminalSiblingBands.keepsOriginOrder(graph, before, candidate)
+                            || !FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, candidate)
+                            || !keepsCenteredTerminalBands(graph, before, candidate)
+                            || !keepsAncestralJunctions(graph, before, candidate)
+                            || !constraints.validate(graph, candidate).isValid()) continue;
+                        best = alignOuterJunctions(state, graph, constraints, candidate, moving);
+                        bestCost = cost(graph, best);
+                        break;
+                    }
+                }
+            }
+            rightEdge = Math.max(rightEdge, x + WIDTH);
+        }
+        return best;
+    }
+
+    private static LayoutSnapshot alignOuterJunctions(TreeState state, FamilyLayoutGraph graph, LayoutConstraints constraints,
+        LayoutSnapshot current, Set<String> moving) {
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            if (family.children.size() != 1 || !moving.containsAll(family.parents)) continue;
+            String child = family.children.iterator().next();
+            if (moving.contains(child) || fixed(state, child)) continue;
+            Set<String> household = graph.partnerHousehold(Collections.singleton(child));
+            LayoutSnapshot before = current;
+            float row = before.positionOf(child).y;
+            if (household.size() < 2 || household.stream().anyMatch(id -> !id.equals(child)
+                && (!moving.contains(id) || before.positionOf(id).y == row))) continue;
+            float delta = TreeLayoutEngine.snap(FamilyAnchorProjection.average(family.parents, current) - WIDTH / 2
+                - current.positionOf(child).x);
+            if (Math.abs(delta) < GRID) continue;
+            int direction = delta < 0 ? -1 : 1;
+            Set<String> childOnly = Collections.singleton(child);
+            float room = clearance(current, childOnly, direction, Collections.emptySet());
+            LayoutSnapshot next = current.shifted(childOnly, direction * Math.min(room, Math.abs(delta)), 0);
+            if (cost(graph, next) < cost(graph, current)
+                && keepsAncestralJunctions(graph, current, next)
+                && TerminalSiblingBands.keepsOriginOrder(graph, current, next)
+                && FamilyAnchorProjection.preservesExplicitAncestrySide(graph, current, next)
+                && FamilyAnchorProjection.preservesRowGaps(graph, current, next)
+                && constraints.validate(graph, next).isValid()) current = next;
+        }
+        return current;
+    }
+
+    private static boolean isOuterAncestry(FamilyLayoutGraph graph, LayoutSnapshot before, Set<String> moving) {
+        int junctions = 0;
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            boolean allParentsMove = moving.containsAll(family.parents);
+            if (!allParentsMove && !Collections.disjoint(family.children, moving)) return false;
+            if (allParentsMove && !moving.containsAll(family.children)) junctions++;
+        }
+        if (junctions < 2) return false;
+        for (FamilyLayoutGraph.PartnerUnit pair : graph.partnerUnits) {
+            if (pair.people.size() != 2 || moving.containsAll(pair.people) || Collections.disjoint(pair.people, moving)) continue;
+            List<String> people = new ArrayList<>(pair.people);
+            if (before.positionOf(people.get(0)).y == before.positionOf(people.get(1)).y) return false;
+        }
+        return true;
+    }
+
+    private static boolean keepsAncestralJunctions(FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after) {
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            if (detachment(family, family.children, after) > Math.max(GAP, detachment(family, family.children, before))
+                || FamilyBandRepair.intrusions(graph, after, family.children)
+                    > FamilyBandRepair.intrusions(graph, before, family.children)) return false;
+        }
+        return true;
     }
 
     private static LayoutSnapshot closeHalfSiblingGap(TreeState state, FamilyLayoutGraph graph,
@@ -66,24 +169,91 @@ final class FamilyContourCompaction {
 
         int direction = anchor < center ? -1 : 1;
         float target = Math.abs(anchor - center);
-        boolean hasHalfSibling = false;
+        String nearest = null;
+        float nearestDistance = Float.POSITIVE_INFINITY;
         for (String parent : family.parents) {
             for (String child : graph.childrenByParent.get(parent)) {
-                if (family.children.contains(child) || graph.childrenByParent.containsKey(child)
+                if (family.children.contains(child) || fixed(state, child) || graph.childrenByParent.containsKey(child)
                     || graph.partnerHousehold(Collections.singleton(child)).size() != 1) continue;
                 LayoutSnapshot.Position peer = before.positionOf(child);
                 float distance = direction * (peer.x - (direction < 0 ? first.x : last.x)) - WIDTH;
-                if (peer.y != first.y || distance < LARGE_GAP) continue;
-                hasHalfSibling = true;
-                target = Math.min(target, distance - GAP);
+                if (peer.y != first.y || distance < LARGE_GAP || distance >= nearestDistance) continue;
+                nearest = child;
+                nearestDistance = distance;
             }
         }
-        if (!hasHalfSibling) return before;
+        if (nearest == null) return before;
+        LayoutSnapshot grouped = joinHalfSiblingBand(state, graph, constraints, before, family, terminal, nearest);
+        if (grouped != before) return grouped;
+        target = Math.min(target, nearestDistance - GAP);
         float shift = Math.min(TreeLayoutEngine.snap(target), clearance(before, terminal, direction, Collections.emptySet()));
         if (shift < GRID) return before;
         LayoutSnapshot after = before.shifted(terminal, direction * shift, 0);
         return keepsCenteredTerminalBands(graph, before, after)
             && constraints.validate(graph, after).isValid() ? after : before;
+    }
+
+    private static LayoutSnapshot joinHalfSiblingBand(TreeState state, FamilyLayoutGraph graph, LayoutConstraints constraints,
+        LayoutSnapshot before, FamilyLayoutGraph.ParentFamily family, Set<String> terminal, String halfSibling) {
+        FamilyLayoutGraph.ParentFamily origin = graph.parentFamilyOf(halfSibling);
+        if (origin == null || origin.children.size() != 1) return before;
+        // A partnered child has a separate household and need not move with its terminal siblings.
+        if (family.children.stream().anyMatch(id -> !terminal.contains(id)
+            && graph.partnerHousehold(Collections.singleton(id)).size() == 1)) return before;
+        Set<String> relatives = new LinkedHashSet<>(terminal);
+        relatives.add(halfSibling);
+        List<String> leaves = ordered(relatives, before);
+        LayoutSnapshot.Position first = before.positionOf(leaves.get(0));
+        float end = before.positionOf(leaves.get(leaves.size() - 1)).x;
+        Set<String> obstacles = new LinkedHashSet<>();
+        for (String id : graph.people.keySet()) {
+            LayoutSnapshot.Position p = before.positionOf(id);
+            if (p.y == first.y && p.x > first.x && p.x < end && !relatives.contains(id)) obstacles.add(id);
+        }
+        Set<String> contour = descendantContour(graph, obstacles);
+        if (contour.isEmpty() || contour.size() > 18 || contour.stream().anyMatch(id -> fixed(state, id)
+            || relatives.contains(id) || (before.positionOf(id).y == first.y && !obstacles.contains(id)))) return before;
+
+        float obstacleLeft = before.positionOf(ordered(obstacles, before).get(0)).x;
+        float obstacleRight = before.positionOf(ordered(obstacles, before).get(obstacles.size() - 1)).x + WIDTH;
+        float leafWidth = (leaves.size() - 1) * STEP + WIDTH;
+        LayoutSnapshot best = before;
+        double bestCost = Double.POSITIVE_INFINITY;
+        for (boolean leavesFirst : new boolean[]{true, false}) {
+            for (float x = first.x - GAP; x <= first.x + GAP; x += GRID) {
+                float obstacleX = leavesFirst ? x + leafWidth + GAP : x - GAP - (obstacleRight - obstacleLeft);
+                Map<String, Float> positions = new HashMap<>();
+                for (int i = 0; i < leaves.size(); i++) positions.put(leaves.get(i), x + i * STEP);
+                LayoutSnapshot candidate = before.shifted(contour, obstacleX - obstacleLeft, 0)
+                    .withHorizontalPositions(positions);
+                float originError = detachment(origin, origin.children, candidate);
+                if (originError > Math.max(2 * GAP, detachment(origin, origin.children, before))
+                    || !keepsOtherFamiliesTogether(graph, before, candidate, family, origin, terminal)
+                    || !FamilyAnchorProjection.preservesRowGaps(graph, before, candidate, relatives)
+                    || !TerminalSiblingBands.keepsOriginOrder(graph, before, candidate)
+                    || !FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, candidate)
+                    || !keepsCenteredTerminalBands(graph, before, candidate)
+                    || !constraints.validate(graph, candidate).isValid()) continue;
+                double candidateCost = originError + FamilyBandRepair.quality(graph, candidate).detached
+                    + candidate.totalManhattanMovementFrom(before) / 16d;
+                if (candidateCost >= bestCost) continue;
+                best = candidate;
+                bestCost = candidateCost;
+            }
+        }
+        return best;
+    }
+
+    private static boolean keepsOtherFamiliesTogether(FamilyLayoutGraph graph, LayoutSnapshot before, LayoutSnapshot after,
+        FamilyLayoutGraph.ParentFamily family, FamilyLayoutGraph.ParentFamily halfSibling, Set<String> terminal) {
+        if (FamilyBandRepair.intrusions(graph, after, terminal) != 0) return false;
+        for (FamilyLayoutGraph.ParentFamily other : graph.parentFamilies) {
+            if (other == family || other == halfSibling) continue;
+            if (detachment(other, other.children, after) > Math.max(GAP, detachment(other, other.children, before))
+                || FamilyBandRepair.intrusions(graph, after, other.children)
+                    > FamilyBandRepair.intrusions(graph, before, other.children)) return false;
+        }
+        return true;
     }
 
     private static List<FamilyLayoutGraph.ParentFamily> bottomFirst(FamilyLayoutGraph graph, LayoutSnapshot snapshot) {

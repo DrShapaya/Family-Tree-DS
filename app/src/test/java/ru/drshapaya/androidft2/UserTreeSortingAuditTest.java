@@ -87,16 +87,21 @@ public final class UserTreeSortingAuditTest {
                 if (gap != TreeLayoutEngine.GRID) failures.add(name + " split couple: " + gap);
                 Set<String> siblings = Set.of("p_mrc9br2r_qdhikr", "p_mrcb97fv_w02d5s");
                 float siblingSpan = Math.abs(x(arranged, "p_mrc9br2r_qdhikr") - x(arranged, "p_mrcb97fv_w02d5s"));
-                int intrusions = FamilyBandRepair.intrusions(FamilyLayoutGraph.from(arranged),
-                    LayoutSnapshot.capture(arranged), siblings);
+                FamilyLayoutGraph graph = FamilyLayoutGraph.from(arranged);
+                LayoutSnapshot snapshot = LayoutSnapshot.capture(arranged);
+                int intrusions = FamilyBandRepair.intrusions(graph, snapshot, siblings);
                 row.put("reportedSiblingSpan", siblingSpan).put("reportedSiblingIntrusions", intrusions);
                 // Allow the four extra grid cells restored between the two neighboring couples.
                 if (intrusions > 6 || (intrusions == 6 && siblingSpan > 4080)) {
                     failures.add(name + " gap between the reported siblings: " + siblingSpan
                         + ", intrusions: " + intrusions);
                 }
-                if (row.getJSONObject("after").getInt("tears") > 27) {
-                    failures.add(name + " interleaved families regressed");
+                Set<String> sharedParentChildren = Set.of("p_mrc9ls8m_p211v0", "p_mrc9ltyx_mj0n4y", "p_mrc9lmp5_3d1679");
+                int continuingChildIntrusions = FamilyBandRepair.intrusions(graph, snapshot, sharedParentChildren);
+                row.put("reportedContinuingChildIntrusions", continuingChildIntrusions);
+                if (row.getJSONObject("after").getInt("tears") - continuingChildIntrusions > 23
+                    || continuingChildIntrusions > 7) {
+                    failures.add(name + " a family outside the regrouped terminal band regressed");
                 }
                 float acrossCouples = x(arranged, "p_mrgi2gc8_ow11t2") - x(arranged, "p_mrc9br2r_qdhikr")
                     - TreeLayoutEngine.CARD_W;
@@ -107,8 +112,18 @@ public final class UserTreeSortingAuditTest {
                 if (rightBranchGap > 5 * TreeLayoutEngine.GRID) failures.add(name + " right branch remains separated");
                 float halfSiblingGap = Math.abs(x(arranged, "p_mrgghfca_zt4nru") - x(arranged, "p_mrc9ls8m_p211v0"))
                     - TreeLayoutEngine.CARD_W;
+                float leafGap = x(arranged, "p_mrc9ltyx_mj0n4y") - x(arranged, "p_mrc9ls8m_p211v0") - TreeLayoutEngine.CARD_W;
                 row.put("reportedHalfSiblingGap", halfSiblingGap);
-                if (halfSiblingGap > 1480) failures.add(name + " half-sibling gap did not shrink");
+                if (halfSiblingGap != TreeLayoutEngine.GRID || leafGap != TreeLayoutEngine.GRID) {
+                    failures.add(name + " terminal half siblings were not placed consecutively");
+                }
+                float outerParentOffset = Math.abs(x(arranged, "p_mrdhtmmf_6ulvf0") - x(arranged, "p_mrdhzwe8_tt9xyk"));
+                float outerParentsToChild = Math.abs((x(arranged, "p_mrdebe0u_z3mrrn")
+                    + x(arranged, "p_4877614a42b0497396d227daed3267a2")) / 2 - x(arranged, "p_mrcat19n_7pnyut"));
+                row.put("reportedOuterParentOffset", outerParentOffset).put("reportedOuterParentsToChild", outerParentsToChild);
+                if (outerParentOffset > TreeLayoutEngine.GRID || outerParentsToChild > 3200) {
+                    failures.add(name + " detached exterior ancestry");
+                }
                 TreeState alternateRoot = TreeStateCopier.copy(original);
                 String root = alternateRoot.people.keySet().iterator().next();
                 alternateRoot.rootId = root;
