@@ -97,6 +97,14 @@ public final class UserTreeSortingAuditTest {
                 if (row.getJSONObject("after").getInt("tears") > 27) {
                     failures.add(name + " interleaved families regressed");
                 }
+                TreeState alternateRoot = TreeStateCopier.copy(original);
+                String root = alternateRoot.people.keySet().iterator().next();
+                alternateRoot.rootId = root;
+                TreeLayoutEngine.ArrangeResult alternate = TreeLayoutEngine.arrangeFresh(alternateRoot, null);
+                row.put("alternateRootStatus", alternate.status().name());
+                if (alternate.status() != TreeLayoutEngine.ArrangeStatus.APPLIED || !root.equals(alternateRoot.rootId)) {
+                    failures.add(name + " could not arrange with the alternate root");
+                }
             }
             if (original.people.size() < 201) {
                 TreeState augmented = TreeStateCopier.copy(original);

@@ -340,7 +340,8 @@ final class FamilyAnchorProjection {
                 if (moving.contains(other)) continue;
                 LayoutSnapshot.Position q = candidate.positionOf(other);
                 if (p.y != q.y || q.x + W + GAP <= p.x || p.x + W + GAP <= q.x) continue;
-                if (state.people.get(other).pinned || !graph.partnersByPerson.getOrDefault(other, Collections.emptySet()).isEmpty()
+                if (other.equals(state.rootId) || state.people.get(other).pinned
+                    || !graph.partnersByPerson.getOrDefault(other, Collections.emptySet()).isEmpty()
                     || !graph.childrenByParent.getOrDefault(other, Collections.emptySet()).isEmpty()
                     || graph.hasIndependentSibling(other)) return candidate;
                 FamilyLayoutGraph.ParentFamily family = graph.parentFamilyOf(other);
