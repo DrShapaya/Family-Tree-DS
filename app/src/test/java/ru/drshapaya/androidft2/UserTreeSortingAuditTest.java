@@ -135,6 +135,21 @@ public final class UserTreeSortingAuditTest {
                 row.put("reportedOuterGrandparentsGap", outerGrandparentsGap)
                     .put("reportedOuterJunctionGap", outerJunctionGap)
                     .put("reportedOuterFamilyGap", outerFamilyGap).put("reportedOuterChildRowGap", outerChildRowGap);
+                float innerUpperGap = x(arranged, "p_mrdh1e8o_3wxmh2") - x(arranged, "p_mrdfoui6_0plt07")
+                    - TreeLayoutEngine.CARD_W;
+                float innerMiddleGap = x(arranged, "p_mrdebe0u_jrrap3") - x(arranged, "p_mrdhtmmf_6ulvf0")
+                    - TreeLayoutEngine.CARD_W;
+                float rootHouseholdGap = x(arranged, "p_mrc9lmp5_3d1679") - x(arranged, "p_mrgh2wua_u973xl")
+                    - TreeLayoutEngine.CARD_W;
+                row.put("reportedInnerUpperGap", innerUpperGap).put("reportedInnerMiddleGap", innerMiddleGap)
+                    .put("reportedRootHouseholdGap", rootHouseholdGap);
+                if (innerUpperGap != 5 * TreeLayoutEngine.GRID || innerMiddleGap != 5 * TreeLayoutEngine.GRID
+                    || rootHouseholdGap != 5 * TreeLayoutEngine.GRID) {
+                    failures.add(name + " gap within the blue family branch or before the root household");
+                }
+                if (row.getJSONObject("after").getInt("crossings") > 15) {
+                    failures.add(name + " crossings increased after reconnecting the root household");
+                }
                 if (outerGrandparentsGap > 12 * TreeLayoutEngine.GRID || outerJunctionGap != 5 * TreeLayoutEngine.GRID
                     || outerFamilyGap != 5 * TreeLayoutEngine.GRID || outerChildRowGap > 8 * TreeLayoutEngine.GRID) {
                     failures.add(name + " empty corridor at exterior ancestry");

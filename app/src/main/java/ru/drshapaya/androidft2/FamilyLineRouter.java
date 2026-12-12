@@ -108,7 +108,7 @@ final class FamilyLineRouter {
         }
 
         List<FamilyBuilder> ordered = new ArrayList<>(builders.values());
-        for (FamilyBuilder builder : ordered) builder.measure(state, cardWidth);
+        for (FamilyBuilder builder : ordered) builder.measure(state, cardWidth, cardHeight, grid, obstacles);
         ordered.sort(Comparator
             .comparingDouble((FamilyBuilder value) -> value.parentTop)
             .thenComparingDouble(value -> value.childTop)
@@ -204,7 +204,7 @@ final class FamilyLineRouter {
             this.parents = new ArrayList<>(parents);
         }
 
-        void measure(TreeState state, float cardWidth) {
+        void measure(TreeState state, float cardWidth, float cardHeight, float grid, ObstacleIndex obstacles) {
             List<Person> parentPeople = people(state, parents);
             List<Person> childPeople = people(state, children);
             if (parentPeople.isEmpty() || childPeople.isEmpty()) return;
@@ -216,10 +216,21 @@ final class FamilyLineRouter {
                 parentTop = Math.min(parentTop, parent.y);
                 parentRow = Math.max(parentRow, parent.y);
             }
-            // The family junction belongs to the parents' generation. Moving
-            // one child must not move this band (or any sibling's connection).
+            // Keep the shared junction next to the parents so moving one child
+            // does not change any sibling's route.
             childTop = parentRow + TreeLayoutEngine.LEVEL_GAP;
             unionX = sum / parentPeople.size();
+            if (parentPeople.size() == 2 && parentTop == parentRow && childPeople.size() == 1) {
+                float actualChildTop = childPeople.get(0).y;
+                float parentBottom = parentRow + cardHeight;
+                if (actualChildTop >= childTop + TreeLayoutEngine.LEVEL_GAP
+                    && clearSegment(unionX, parentBottom, unionX, actualChildTop - grid,
+                        obstacles.query(parentBottom, actualChildTop), cardWidth, cardHeight)) {
+                    // This family has one long attachment. Bring its horizontal
+                    // segment down to the child's row, clear of intervening drops.
+                    childTop = actualChildTop;
+                }
+            }
             routeLeft = unionX;
             routeRight = unionX;
             for (Person child : childPeople) {
@@ -260,7 +271,7 @@ final class FamilyLineRouter {
             for (Person parent : parentPeople) {
                 parentBottom = Math.max(parentBottom, parent.y + cardHeight);
             }
-            float clearTop = parentBottom + grid;
+            float clearTop = Math.max(parentBottom, childTop - TreeLayoutEngine.LEVEL_GAP + cardHeight) + grid;
             float clearBottom = Math.max(clearTop, childTop - grid);
             int laneCount = Math.max(1, (int) Math.floor((clearBottom - clearTop) / grid) + 1);
             int centerLane = (laneCount - 1) / 2;

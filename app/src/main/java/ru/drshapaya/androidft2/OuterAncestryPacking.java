@@ -25,9 +25,75 @@ final class OuterAncestryPacking {
         for (String partner : graph.partnersByPerson.getOrDefault(graph.rootId, Collections.emptySet())) {
             Set<String> branch = branchBeyondPartner(graph, partner);
             if (branch.isEmpty() || branch.size() > 64) continue;
-            best = pack(state, graph, constraints, best, branch, partner);
+            LayoutSnapshot packed = pack(state, graph, constraints, best, branch, partner);
+            if (packed != best) best = connectRootHousehold(state, graph, constraints, packed, branch, partner);
         }
         return best;
+    }
+
+    private static LayoutSnapshot connectRootHousehold(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot before, Set<String> branch, String anchor) {
+        String root = graph.rootId;
+        if (state.people.get(root).pinned || state.people.get(anchor).pinned
+            || graph.partnerHousehold(List.of(root, anchor)).size() != 2) return before;
+        int side = before.positionOf(anchor).x > before.positionOf(root).x ? 1 : -1;
+        Set<String> moving = new LinkedHashSet<>(branch);
+        moving.add(root);
+        Model model = new Model(before, side, moving);
+        Map<Float, List<String>> rows = new LinkedHashMap<>();
+        for (String id : graph.people.keySet()) {
+            rows.computeIfAbsent(before.positionOf(id).y, ignored -> new ArrayList<>()).add(id);
+        }
+        List<String> rootRow = rows.get(before.positionOf(root).y);
+        rootRow.sort(Comparator.comparingDouble(model::x));
+        int at = rootRow.indexOf(root);
+        if (at == 0) return before;
+        String neighbor = rootRow.get(at - 1);
+        float gap = model.x(root) - model.x(neighbor) - WIDTH;
+        if (gap < 3 * GAP || moving.contains(neighbor)) return before;
+        for (List<String> row : rows.values()) {
+            row.sort(Comparator.comparingDouble(model::x));
+            for (int i = 1; i < row.size(); i++) {
+                String left = row.get(i - 1), right = row.get(i);
+                if (!moving.contains(left) && !moving.contains(right)) continue;
+                float span = model.x(right) - model.x(left);
+                boolean paired = graph.partnerUnitsOf(left).stream().anyMatch(unit -> unit.people.contains(right));
+                model.add(List.of(left), List.of(right), -(paired ? WIDTH + GRID : Math.min(span, WIDTH + GAP)));
+                if (paired) model.add(List.of(right), List.of(left), span);
+            }
+        }
+        model.add(List.of(root), List.of(neighbor), WIDTH + GAP);
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            if (Collections.disjoint(family.parents, moving) && Collections.disjoint(family.children, moving)) continue;
+            String first = Collections.min(family.children, Comparator.comparingDouble(model::x));
+            String last = Collections.max(family.children, Comparator.comparingDouble(model::x));
+            float parent = model.center(family.parents);
+            float current = Math.max(model.x(first) - parent, parent - model.x(last));
+            float tolerance = family.children.contains(anchor) ? GRID : WIDTH + GAP;
+            float allowed = Math.max(GAP, current) + (moving.containsAll(family.parents) ? tolerance : 0);
+            model.add(List.of(first), family.parents, allowed);
+            model.add(family.parents, List.of(last), allowed);
+            List<String> endpoints = List.of(first, last);
+            if (Math.abs(parent - model.center(endpoints)) <= GRID) {
+                model.add(endpoints, family.parents, GRID);
+                model.add(family.parents, endpoints, GRID);
+            }
+        }
+        float[] limits = new float[model.ids.size()];
+        float[] floors = new float[limits.length];
+        for (int i = 0; i < limits.length; i++) {
+            String id = model.ids.get(i);
+            if (state.people.get(id).pinned) continue;
+            limits[i] = (id.equals(root) || id.equals(anchor)) ? (gap - GAP) / GRID : MAX_MOVE / GRID;
+            if (!id.equals(root) && !id.equals(anchor)) floors[i] = -3 * GAP / GRID;
+        }
+        LayoutSnapshot after = model.solve(limits, floors);
+        if (after == null || !constraints.validate(graph, after).isValid()
+            || !FamilyAnchorProjection.preservesExplicitAncestrySide(graph, before, after)) return before;
+        FamilyBandRepair.Quality old = FamilyBandRepair.quality(graph, before);
+        FamilyBandRepair.Quality next = FamilyBandRepair.quality(graph, after);
+        return next.tears <= old.tears && next.unionSlack <= old.unionSlack && next.detached <= old.detached
+            && next.anchorError <= old.anchorError ? after : before;
     }
 
     private static Set<String> branchBeyondPartner(FamilyLayoutGraph graph, String partner) {
@@ -180,6 +246,10 @@ final class OuterAncestryPacking {
         }
 
         LayoutSnapshot solve(float[] limits) {
+            return solve(limits, new float[limits.length]);
+        }
+
+        LayoutSnapshot solve(float[] limits, float[] floors) {
             float[] movement = limits.clone();
             // Start at the tightest row packing. Back off only the moves that
             // violate a junction or row constraint, stopping at grid coordinates.
@@ -192,7 +262,7 @@ final class OuterAncestryPacking {
                         float value = item.getValue();
                         float move = movement[item.getKey()];
                         excess += value * move;
-                        if (move > 0 && value > 0) weight += value;
+                        if (move > floors[item.getKey()] && value > 0) weight += value;
                     }
                     if (excess < .001f) continue;
                     if (weight == 0) return null;
@@ -200,7 +270,7 @@ final class OuterAncestryPacking {
                     for (var item : bound.coefficients.entrySet()) {
                         if (item.getValue() <= 0) continue;
                         int id = item.getKey();
-                        movement[id] = Math.max(0, movement[id] - reduction);
+                        movement[id] = Math.max(floors[id], movement[id] - reduction);
                     }
                     changed = true;
                 }
