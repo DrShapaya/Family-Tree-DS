@@ -121,8 +121,23 @@ public final class UserTreeSortingAuditTest {
                 float outerParentsToChild = Math.abs((x(arranged, "p_mrdebe0u_z3mrrn")
                     + x(arranged, "p_4877614a42b0497396d227daed3267a2")) / 2 - x(arranged, "p_mrcat19n_7pnyut"));
                 row.put("reportedOuterParentOffset", outerParentOffset).put("reportedOuterParentsToChild", outerParentsToChild);
-                if (outerParentOffset > TreeLayoutEngine.GRID || outerParentsToChild > 3200) {
+                if (outerParentOffset > TreeLayoutEngine.GRID || outerParentsToChild > 1300) {
                     failures.add(name + " detached exterior ancestry");
+                }
+                float outerGrandparentsGap = x(arranged, "p_mrdfivrd_q4an3g") - x(arranged, "p_mrjt261b_hmefxn")
+                    - TreeLayoutEngine.CARD_W;
+                float outerJunctionGap = x(arranged, "p_mrdhtmmf_6ulvf0") - x(arranged, "p_mrgglie9_t09rxu")
+                    - TreeLayoutEngine.CARD_W;
+                float outerFamilyGap = x(arranged, "p_mrdfoui6_lhyyz1") - x(arranged, "p_mrhq10zb_hxg9qs")
+                    - TreeLayoutEngine.CARD_W;
+                float outerChildRowGap = x(arranged, "p_mrdhzwe8_tt9xyk") - x(arranged, "p_mrggltsz_wig68z")
+                    - TreeLayoutEngine.CARD_W;
+                row.put("reportedOuterGrandparentsGap", outerGrandparentsGap)
+                    .put("reportedOuterJunctionGap", outerJunctionGap)
+                    .put("reportedOuterFamilyGap", outerFamilyGap).put("reportedOuterChildRowGap", outerChildRowGap);
+                if (outerGrandparentsGap > 12 * TreeLayoutEngine.GRID || outerJunctionGap != 5 * TreeLayoutEngine.GRID
+                    || outerFamilyGap != 5 * TreeLayoutEngine.GRID || outerChildRowGap > 8 * TreeLayoutEngine.GRID) {
+                    failures.add(name + " empty corridor at exterior ancestry");
                 }
                 TreeState alternateRoot = TreeStateCopier.copy(original);
                 String root = alternateRoot.people.keySet().iterator().next();

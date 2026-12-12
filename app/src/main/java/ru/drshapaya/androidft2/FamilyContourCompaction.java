@@ -47,6 +47,7 @@ final class FamilyContourCompaction {
                 }
             }
             current = closeOuterAncestry(state, graph, constraints, current);
+            current = OuterAncestryPacking.improve(state, graph, constraints, current);
             current.applyTo(state);
         }
     }
