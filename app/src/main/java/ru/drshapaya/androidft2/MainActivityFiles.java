@@ -54,6 +54,7 @@ import java.util.zip.ZipOutputStream;
 import org.json.JSONObject;
 
 final class MainActivityFiles {
+    private static final int REQ_RECOVERY_ORIGINAL = 76;
     private static final float[] PNG_QUALITY_SCALES = {2f, 4f, 6f, 10f, 16f};
     private static final long[] PNG_QUALITY_MAX_PIXELS = {
         4_000_000L,
@@ -84,6 +85,10 @@ final class MainActivityFiles {
     private final java.util.concurrent.ExecutorService mediaImporter = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Dialog importProgress;
     private Dialog importConfirmation;
+    private Thread importThread;
+    private File pendingVerifiedTree;
+    private TreeState pendingVerifiedTreeState;
+    private boolean preparingTreeExport;
 
     private static final class ExportStyleChoice {
         final String id;
@@ -106,6 +111,10 @@ final class MainActivityFiles {
 
     void close() {
         closed = true;
+        if (pendingVerifiedTree != null) pendingVerifiedTree.delete();
+        pendingVerifiedTree = null;
+        pendingVerifiedTreeState = null;
+        if (importThread != null) importThread.interrupt();
         for (Runnable pending : mediaImporter.shutdownNow()) RuStoreReviewPrompter.cancelOperation(pending);
         importPicker.close();
         if (importProgress != null) importProgress.dismiss();
@@ -119,7 +128,7 @@ final class MainActivityFiles {
         }
     }
 
-    void openImport() { if (activity.requireEditingEnabled()) importPicker.open(); }
+    void openImport() { if (activity.hasOnlineTreeBinding() || activity.requireEditingEnabled()) importPicker.open(); }
 
     boolean isImportInProgress() {
         return importing || (importConfirmation != null && importConfirmation.isShowing());
@@ -146,7 +155,15 @@ final class MainActivityFiles {
     }
 
     void openExport(int requestCode, String type, String filename) {
-        if (shareExport) {
+        if (requestCode == MainActivity.REQ_EXPORT_FTREE) {
+            prepareTreeExport(TreeStateCopier.copy(activity.state), filename, shareExport);
+            return;
+        }
+        openExportDestination(requestCode, type, filename, shareExport && requestCode != REQ_RECOVERY_ORIGINAL);
+    }
+
+    private void openExportDestination(int requestCode, String type, String filename, boolean share) {
+        if (share) {
             String unique = filename.replace("family-tree-", "family-tree-" + Long.toHexString(System.nanoTime()) + "-");
             dispatchExport(requestCode, TreeShareProvider.uriFor(unique));
             return;
@@ -156,6 +173,39 @@ final class MainActivityFiles {
         intent.setType(type);
         intent.putExtra(Intent.EXTRA_TITLE, filename);
         activity.startActivityForResult(intent, requestCode);
+    }
+
+    private void prepareTreeExport(TreeState snapshot, String filename, boolean share) {
+        if (preparingTreeExport || pendingVerifiedTree != null) {
+            activity.toast("Дождитесь окончания подготовки файла");
+            return;
+        }
+        preparingTreeExport = true;
+        activity.toast("Создание .ftree…");
+        new Thread(() -> {
+            try {
+                File archive = TreePackageIO.createVerified(snapshot, activity.store, snapshot.readerMode ? "view" : "copy");
+                activity.runOnUiThread(() -> {
+                    preparingTreeExport = false;
+                    if (closed || activity.isFinishing() || activity.isDestroyed()) { archive.delete(); return; }
+                    pendingVerifiedTree = archive;
+                    pendingVerifiedTreeState = snapshot;
+                    try {
+                        openExportDestination(MainActivity.REQ_EXPORT_FTREE, TreePackageIO.MIME_TYPE, filename, share);
+                    } catch (RuntimeException error) {
+                        pendingVerifiedTree = null;
+                        pendingVerifiedTreeState = null;
+                        archive.delete();
+                        activity.toast("Экспорт не выполнен: " + safeError(error));
+                    }
+                });
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> {
+                    preparingTreeExport = false;
+                    activity.toast("Экспорт не выполнен: " + safeError(error));
+                });
+            }
+        }, "tree-package-prepare").start();
     }
 
     void showSaveMenu() { showFormatMenu(false); }
@@ -204,6 +254,13 @@ final class MainActivityFiles {
                     MainActivity.REQ_EXPORT_FTREE,
                     TreePackageIO.MIME_TYPE,
                     "family-tree-" + dateStamp() + ".ftree");
+            }));
+        shell.addView(exportOption("Family Tree DS (.ftree) — без медиа",
+            "Карточки, связи и текстовые записи. Фотографии и вложения исключены.",
+            () -> {
+                dialog.dismiss();
+                prepareTreeExport(TreePackageIO.withoutMedia(activity.state),
+                    "family-tree-" + dateStamp() + "-without-media.ftree", share);
             }));
 
         shell.addView(exportCaption("Форматы экспорта"));
@@ -1039,7 +1096,7 @@ final class MainActivityFiles {
         LinearLayout heading = new LinearLayout(activity);
         heading.setOrientation(LinearLayout.VERTICAL);
         TextView title = versionText("Сохранённые версии", 20, Color.rgb(28, 34, 38), true);
-        TextView subtitle = versionText("Последние 10 локальных снимков дерева", 11, Color.rgb(101, 113, 122), false);
+        TextView subtitle = versionText("Локальные снимки и защищённые версии", 11, Color.rgb(101, 113, 122), false);
         heading.addView(title);
         heading.addView(subtitle);
         header.addView(heading, new LinearLayout.LayoutParams(0, activity.dp(52), 1));
@@ -1148,12 +1205,21 @@ final class MainActivityFiles {
     }
 
     private void restoreVersion(Dialog versionsDialog, TreeStore.StoredVersion version) {
+        if (!activity.store.recoveryRequired() && !activity.canReplaceLocalTree()) return;
+        long revision = activity.requestedSaveRevision();
+        TreeState target = activity.state;
         versionsDialog.dismiss();
         activity.toast("Загрузка версии…");
         new Thread(RuStoreReviewPrompter.operation(() -> {
             try {
                 TreeState restored = activity.store.loadVersion(version);
-                activity.runOnUiThread(() -> applyRestoredVersion(restored, version));
+                activity.runOnUiThread(() -> {
+                    if (target != activity.state || revision != activity.requestedSaveRevision()) {
+                        activity.toast("Дерево изменилось. Повторите восстановление.");
+                        return;
+                    }
+                    applyRestoredVersion(restored, version);
+                });
             } catch (Exception error) {
                 activity.runOnUiThread(() -> activity.toast("Не удалось восстановить версию"));
             }
@@ -1162,19 +1228,17 @@ final class MainActivityFiles {
 
     private void applyRestoredVersion(TreeState restored, TreeStore.StoredVersion version) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        activity.recordUndo("Восстановлена версия", versionDate(version.savedAt));
-        activity.state = restored;
-        activity.recordAction("Восстановлена версия", versionDate(version.savedAt));
-        activity.resetTransientCanvasModes(false);
-        activity.applyStateSettings();
-        TreeLayoutEngine.ensurePositions(activity.state);
-        if (!activity.saveOnly()) {
-            activity.toast("Версия загружена, но не сохранена");
+        if (activity.store.recoveryRequired()) {
+            activity.recoverLocalTree(restored);
             return;
         }
-        activity.bindState();
-        activity.treeView.post(() -> activity.treeView.fit());
-        activity.toast("Версия восстановлена");
+        TreeLayoutEngine.ensurePositions(restored);
+        activity.replaceLocalTree(restored, false, "Восстановлена версия", versionDate(version.savedAt), saved -> {
+            if (saved) {
+                activity.treeView.post(() -> activity.treeView.fit());
+                activity.toast("Версия восстановлена");
+            }
+        });
     }
 
     private TextView versionText(String value, int size, int color, boolean bold) {
@@ -1193,6 +1257,11 @@ final class MainActivityFiles {
 
     void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (resultCode != Activity.RESULT_OK || data == null) {
+            if (requestCode == MainActivity.REQ_EXPORT_FTREE && pendingVerifiedTree != null) {
+                pendingVerifiedTree.delete();
+                pendingVerifiedTree = null;
+                pendingVerifiedTreeState = null;
+            }
             releasePendingImageExport(requestCode);
             return;
         }
@@ -1216,9 +1285,30 @@ final class MainActivityFiles {
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQ_RECOVERY_ORIGINAL) {
+            File source = activity.store.originalForExport();
+            if (source == null) { activity.toast("Исходный файл недоступен"); return; }
+            new Thread(() -> {
+                try (InputStream input = new java.io.FileInputStream(source); OutputStream output = exportOutput(uri)) {
+                    if (output == null) throw new IOException("Файл не создан");
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    completeExport(uri, output);
+                } catch (Exception error) {
+                    activity.runOnUiThread(() -> activity.toast("Не удалось сохранить исходный файл"));
+                }
+            }, "tree-recovery-export").start();
+            return;
+        }
         if (requestCode == MainActivity.REQ_IMPORT) importFromUri(uri);
         dispatchExport(requestCode, uri);
         if (requestCode == MainActivity.REQ_PHOTO) importPhotoFromUri(uri);
+    }
+
+    void saveRecoveryOriginal() {
+        if (activity.store.originalForExport() == null) { activity.toast("Исходный файл недоступен"); return; }
+        openExport(REQ_RECOVERY_ORIGINAL, "application/octet-stream", "family-tree-recovery-" + dateStamp() + ".ftree");
     }
 
     private void dispatchExport(int requestCode, Uri uri) {
@@ -1296,35 +1386,50 @@ final class MainActivityFiles {
             return;
         }
         importing = true;
+        TreeState target = activity.state;
+        long revision = activity.requestedSaveRevision();
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         importProgress = AppDialog.create(activity,R.drawable.ic_menu_import,"Проверка дерева")
             .message(name).progress("Читаем персоны, связи и фотографии…")
-            .action("Отмена",false,() -> cancelled.set(true));
+            .action("Отмена",false,() -> { cancelled.set(true); if (importThread != null) importThread.interrupt(); });
         importProgress.setCanceledOnTouchOutside(false);
-        importProgress.setOnCancelListener(d -> cancelled.set(true));
+        importProgress.setOnCancelListener(d -> { cancelled.set(true); if (importThread != null) importThread.interrupt(); });
         importProgress.show();
         Dialog progress = importProgress;
-        new Thread(RuStoreReviewPrompter.operation(() -> {
+        importThread = new Thread(RuStoreReviewPrompter.operation(() -> {
+            TreeStore.ImportStage staged = null;
+            boolean transferred = false;
             try (InputStream raw = activity.getContentResolver().openInputStream(uri);
                  BufferedInputStream input = raw == null ? null : new BufferedInputStream(raw, 64 * 1024)) {
                 if (input == null) throw new IOException("Файл не открыт");
+                staged = new TreeStore.ImportStage(activity.store);
                 input.mark(8); byte[] header = new byte[4]; int count = input.read(header); input.reset();
                 TreeImportIO.Result result = TreePackageIO.hasZipSignature(header, count)
-                    ? TreeImportIO.readZip(input, activity.store) : TreeImportIO.readText(input, activity.store);
+                    ? TreeImportIO.readZip(input, staged.store) : TreeImportIO.readText(input, staged.store);
                 if (result.state == null || result.state.people.isEmpty()) throw new IOException("В файле не найдено ни одной персоны");
+                TreeStore.ImportStage prepared = staged;
+                transferred = true;
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
-                    if (!cancelled.get() && !activity.isFinishing() && !activity.isDestroyed())
-                        confirmImportedTree(result.state, name, result.notice(AppLanguage.isEnglish(activity)));
+                    if (!cancelled.get() && !activity.isFinishing() && !activity.isDestroyed()) {
+                        confirmImportedTree(result.state, name, result.notice(AppLanguage.isEnglish(activity)),
+                            prepared, target, revision);
+                    } else prepared.close();
                 });
             } catch (Exception error) {
                 activity.runOnUiThread(() -> { progress.dismiss(); if (!cancelled.get()) showImportFailure(uri, error); });
                 DiagnosticsLogger.handled(activity, "import", error);
             } finally {
+                if (staged != null && !transferred) staged.close();
                 if (permission != null) permission.release();
-                activity.runOnUiThread(() -> { importing = false; if (importProgress == progress) importProgress = null; });
+                activity.runOnUiThread(() -> {
+                    importing = false;
+                    importThread = null;
+                    if (importProgress == progress) importProgress = null;
+                });
             }
-        }), "tree-import").start();
+        }), "tree-import");
+        importThread.start();
     }
 
     private Dialog showImportFailure(Uri uri, Exception error) {
@@ -1340,6 +1445,11 @@ final class MainActivityFiles {
     }
 
     private Dialog confirmImportedTree(TreeState imported, String sourceName, String notice) {
+        return confirmImportedTree(imported, sourceName, notice, null, activity.state, activity.requestedSaveRevision());
+    }
+
+    private Dialog confirmImportedTree(TreeState imported, String sourceName, String notice,
+                                       TreeStore.ImportStage prepared, TreeState target, long revision) {
         boolean english = AppLanguage.isEnglish(activity);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1360,19 +1470,90 @@ final class MainActivityFiles {
             warning.setBackground(activity.panelBg(Color.rgb(255,246,226),activity.dp(12),Color.rgb(234,211,164)));
             warning.setTextIsSelectable(true);content.addView(warning);
         }
-        if (shouldWarnBeforeReplacing(activity.state, imported)) {
+        boolean shared = activity.hasOnlineTreeBinding();
+        if (shared) {
+            TextView preview = versionText("Общее дерево останется открытым. Можно сохранить проверенную локальную копию импортированного дерева.",
+                14, Color.rgb(71,82,89), false);
+            preview.setPadding(0,activity.dp(16),0,0);
+            content.addView(preview);
+        } else if (shouldWarnBeforeReplacing(activity.state, imported)) {
             TextView replace = versionText(english ? "Opening replaces the current tree. To keep a separate file, cancel and use Save first."
                 : "Открытие заменит текущее дерево. Если нужна отдельная копия, отмените импорт и сначала нажмите «Сохранить».",14,Color.rgb(71,82,89),false);
             replace.setPadding(0,activity.dp(16),0,0);content.addView(replace);
         }
+        java.util.concurrent.atomic.AtomicBoolean claimed = new java.util.concurrent.atomic.AtomicBoolean();
         AppDialog confirmation=AppDialog.create(activity,R.drawable.ic_menu_check,english ? "Tree is ready to open" : "Дерево готово к открытию")
             .content(content).action(english ? "Cancel" : "Отмена",false,null)
-            .action(english ? "Open tree" : "Открыть дерево",true,() -> applyImportedTree(imported));
+            .action(shared ? "Сохранить локальную копию" : english ? "Open tree" : "Открыть дерево",true,() -> {
+                claimed.set(true);
+                if (shared) {
+                    if (prepared != null) sharePreparedImport(imported, prepared);
+                    return;
+                }
+                if (target != activity.state || revision != activity.requestedSaveRevision()
+                    || !activity.canReplaceLocalTree()) {
+                    if (prepared != null) prepared.close();
+                    if (target != activity.state || revision != activity.requestedSaveRevision())
+                        activity.toast("Дерево изменилось. Повторите импорт.");
+                    return;
+                }
+                if (prepared == null) applyImportedTree(imported);
+                else promoteImportedTree(imported, prepared, target, revision);
+            });
         importConfirmation = confirmation;
         confirmation.setOnDismissListener(ignored -> {
             if (importConfirmation == confirmation) importConfirmation = null;
+            if (prepared != null && !claimed.get()) prepared.close();
         });
         confirmation.show(); return confirmation;
+    }
+
+    private void sharePreparedImport(TreeState imported, TreeStore.ImportStage prepared) {
+        new Thread(() -> {
+            File archive = null;
+            try {
+                archive = TreePackageIO.createVerified(imported, prepared.store, "copy");
+                String filename = "family-tree-local-" + java.util.UUID.randomUUID() + ".ftree";
+                File directory = new File(activity.getCacheDir(), "shared");
+                if (!directory.exists() && !directory.mkdirs()) throw new IOException("Не создана папка обмена");
+                File result = new File(directory, filename);
+                try (InputStream input = new java.io.FileInputStream(archive); FileOutputStream output = new FileOutputStream(result)) {
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+                activity.runOnUiThread(() -> {
+                    if (!activity.isDestroyed() && !activity.isFinishing()) {
+                        Uri uri = TreeShareProvider.uriFor(filename);
+                        Intent send = new Intent(Intent.ACTION_SEND).setType(TreePackageIO.MIME_TYPE)
+                            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        send.setClipData(ClipData.newRawUri(filename, uri));
+                        activity.startActivity(Intent.createChooser(send, activity.tr("Поделиться деревом")));
+                    }
+                });
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> activity.toast("Экспорт не выполнен: " + safeError(error)));
+            } finally {
+                if (archive != null) archive.delete();
+                prepared.close();
+            }
+        }, "tree-import-copy").start();
+    }
+
+    private void promoteImportedTree(TreeState imported, TreeStore.ImportStage prepared, TreeState target, long revision) {
+        importing = true;
+        new Thread(() -> {
+            try {
+                prepared.promote(activity.store, imported);
+                activity.runOnUiThread(() -> {
+                    importing = false;
+                    if (target == activity.state && revision == activity.requestedSaveRevision()) applyImportedTree(imported);
+                    else activity.toast("Дерево изменилось. Повторите импорт.");
+                });
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> { importing = false; activity.toast("Импорт не выполнен: " + safeError(error)); });
+            } finally { prepared.close(); }
+        }, "tree-import-media").start();
     }
 
     static boolean shouldWarnBeforeReplacing(TreeState current, TreeState imported) {
@@ -1384,27 +1565,19 @@ final class MainActivityFiles {
 
     private void applyImportedTree(TreeState imported) {
         if (activity.isFinishing() || activity.isDestroyed() || imported == null) return;
-        if (!activity.requireEditingEnabled()) return;
-        activity.recordUndo("Импортировано дерево", "");
+        if (!activity.canReplaceLocalTree()) return;
         // Imported people are real records, even if a source file carried local starter metadata.
         for (Person person : imported.people.values()) person.starterPlaceholder = false;
         activity.applyAutoArrangePreference(imported);
-        activity.state = imported;
-        activity.recordAction("Импортировано дерево", "");
-        activity.resetTransientCanvasModes(false);
-        activity.applyStateSettings();
-        TreeLayoutEngine.ensurePositions(activity.state);
-        if (!activity.saveOnly()) {
-            activity.toast("Дерево открыто, но не сохранено");
-            activity.bindState();
-            return;
-        }
-        activity.bindState();
-        activity.treeView.post(() -> activity.treeView.fit());
-        DiagnosticsLogger.breadcrumb(activity, "import.finish");
-        AnalyticsReporter.treeImported(activity.state);
-        activity.toast("Дерево импортировано");
-        activity.onTreeImportedForReview();
+        TreeLayoutEngine.ensurePositions(imported);
+        activity.replaceLocalTree(imported, true, "Импортировано дерево", "", saved -> {
+            if (!saved) return;
+            activity.treeView.post(() -> activity.treeView.fit());
+            DiagnosticsLogger.breadcrumb(activity, "import.finish");
+            AnalyticsReporter.treeImported(activity.state);
+            activity.toast("Дерево импортировано");
+            activity.onTreeImportedForReview();
+        });
     }
 
     void openPhotoPicker() {
@@ -1695,23 +1868,45 @@ final class MainActivityFiles {
         if (uri == null) return;
         DiagnosticsLogger.breadcrumb(activity, "export.ftree.start");
         activity.toast("Создание .ftree…");
-        TreeState exportState = TreeStateCopier.copy(activity.state);
+        File prepared = pendingVerifiedTree;
+        TreeState exportState = pendingVerifiedTreeState;
+        pendingVerifiedTree = null;
+        pendingVerifiedTreeState = null;
+        if (prepared == null || exportState == null) {
+            activity.toast("Подготовленный файл недоступен. Повторите экспорт.");
+            return;
+        }
         new Thread(RuStoreReviewPrompter.operation(() -> {
-            try (OutputStream output = exportOutput(uri)) {
-                if (output == null) throw new IllegalStateException("Файл не создан");
-                TreePackageIO.write(
-                    exportState,
-                    activity.store,
-                    output,
-                    exportState.readerMode ? "view" : "copy");
-                AnalyticsReporter.treeExported("ftree", exportState);
-                completeExport(uri, output);
-                DiagnosticsLogger.breadcrumb(activity, "export.ftree.finish");
+            try {
+                try (OutputStream output = exportOutput(uri); InputStream input = new java.io.FileInputStream(prepared)) {
+                    if (output == null) throw new IllegalStateException("Файл не создан");
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.close();
+                    boolean verified = false;
+                    try (InputStream delivered = activity.getContentResolver().openInputStream(uri)) {
+                        if (delivered != null) {
+                            if (!TreePackageIO.sameContent(prepared, delivered))
+                                throw new IllegalStateException("Сохранённый файл не совпадает с проверенной копией");
+                            verified = true;
+                        }
+                    } catch (IOException | SecurityException cannotRead) {
+                        // Some SAF providers grant write access only.
+                    }
+                    AnalyticsReporter.treeExported("ftree", exportState);
+                    if (TreeShareProvider.AUTHORITY.equals(uri.getAuthority())) completeExport(uri, output);
+                    else {
+                        String status = verified ? "Файл сохранён и проверен" : "Файл сохранён. Копия проверена до записи.";
+                        activity.runOnUiThread(() -> activity.toast(status));
+                    }
+                    DiagnosticsLogger.breadcrumb(activity, "export.ftree.finish");
+                }
             } catch (Exception error) {
                 DiagnosticsLogger.handled(activity, "export.ftree", error);
                 activity.runOnUiThread(() ->
                     activity.toast("Экспорт не выполнен: " + safeError(error)));
-            }
+            } finally { prepared.delete(); }
         }), "tree-package-export").start();
     }
 
@@ -1965,45 +2160,11 @@ final class MainActivityFiles {
     }
 
     void shareTreePackage() {
-        activity.toast("Подготовка дерева…");
-        TreeState exportState = TreeStateCopier.copy(activity.state);
-        new Thread(RuStoreReviewPrompter.operation(() -> {
-            String filename = "family-tree-" + dateStamp() + ".ftree";
-            try {
-                File directory = new File(activity.getCacheDir(), "shared");
-                if (!directory.exists() && !directory.mkdirs()) {
-                    throw new IllegalStateException("Не создана папка обмена");
-                }
-                File file = new File(directory, filename);
-                try (FileOutputStream output = new FileOutputStream(file)) {
-                    TreePackageIO.write(
-                        exportState,
-                        activity.store,
-                        output,
-                        exportState.readerMode ? "view" : "copy");
-                }
-                AnalyticsReporter.treeExported("ftree_share", exportState);
-                activity.runOnUiThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed()) return;
-                    Uri uri = TreeShareProvider.uriFor(filename);
-                    Intent send = new Intent(Intent.ACTION_SEND);
-                    send.setType(TreePackageIO.MIME_TYPE);
-                    send.putExtra(
-                        Intent.EXTRA_SUBJECT,
-                        activity.tr("Семейное дерево Family Tree DS"));
-                    send.putExtra(Intent.EXTRA_TITLE, filename);
-                    send.putExtra(Intent.EXTRA_STREAM, uri);
-                    send.setClipData(ClipData.newRawUri(filename, uri));
-                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    activity.startActivity(Intent.createChooser(
-                        send,
-                        activity.tr("Поделиться деревом")));
-                });
-            } catch (Exception error) {
-                activity.runOnUiThread(() ->
-                    activity.toast("Не удалось поделиться: " + safeError(error)));
-            }
-        }), "tree-package-share").start();
+        prepareTreeExport(TreeStateCopier.copy(activity.state), "family-tree-" + dateStamp() + ".ftree", true);
+    }
+
+    void saveOnlineBackupCopy(TreeState snapshot) {
+        prepareTreeExport(TreeStateCopier.copy(snapshot), "family-tree-backup-" + dateStamp() + ".ftree", false);
     }
 
     private static String readUtf8Limited(InputStream input, long maxBytes) throws Exception {

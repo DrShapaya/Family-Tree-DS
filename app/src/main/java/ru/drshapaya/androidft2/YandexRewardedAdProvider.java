@@ -25,6 +25,7 @@ final class YandexRewardedAdProvider {
     private RewardedAdLoader loader;
     private RewardedAd rewardedAd;
     private boolean loading;
+    private boolean reportLoadFailure;
     private boolean disposed;
     private boolean rewardDelivered;
 
@@ -34,7 +35,6 @@ final class YandexRewardedAdProvider {
             ? "demo-rewarded-yandex"
             : adUnitId.trim();
         this.listener = listener;
-        loader = new RewardedAdLoader(activity);
     }
 
     boolean isReady() {
@@ -46,13 +46,24 @@ final class YandexRewardedAdProvider {
     }
 
     void load() {
-        if (disposed || loading || rewardedAd != null || loader == null) return;
+        if (disposed || loading || rewardedAd != null) return;
         loading = true;
         notifyReadyChanged();
+        if (loader == null) {
+            com.yandex.mobile.ads.common.YandexAds.initialize(activity.getApplicationContext(), () -> {
+                if (disposed) return;
+                loader = new RewardedAdLoader(activity);
+                requestAd();
+            });
+        } else requestAd();
+    }
+
+    private void requestAd() {
         loader.loadAd(new AdRequest.Builder(adUnitId).build(), new RewardedAdLoadListener() {
             @Override public void onAdLoaded(RewardedAd ad) {
                 if (disposed) return;
                 loading = false;
+                reportLoadFailure = false;
                 rewardedAd = ad;
                 AnalyticsReporter.event("rewarded_ad_loaded");
                 notifyReadyChanged();
@@ -63,7 +74,9 @@ final class YandexRewardedAdProvider {
                 loading = false;
                 rewardedAd = null;
                 AnalyticsReporter.event("rewarded_ad_load_failed");
-                notifyMessage("Сейчас рекламы нет. Попробуйте позже.");
+                boolean requestedByUser = reportLoadFailure;
+                reportLoadFailure = false;
+                if (requestedByUser) notifyMessage("Сейчас рекламы нет. Попробуйте позже.");
                 notifyReadyChanged();
             }
         });
@@ -72,8 +85,9 @@ final class YandexRewardedAdProvider {
     void show() {
         if (disposed) return;
         if (rewardedAd == null) {
-            load();
+            reportLoadFailure = true;
             notifyMessage("Реклама загружается");
+            load();
             return;
         }
         RewardedAd ad = rewardedAd;
@@ -88,12 +102,10 @@ final class YandexRewardedAdProvider {
             @Override public void onAdFailedToShow(AdError error) {
                 AnalyticsReporter.event("rewarded_ad_show_failed");
                 notifyMessage("Не удалось показать рекламу");
-                load();
             }
 
             @Override public void onAdDismissed() {
                 AnalyticsReporter.event("rewarded_ad_dismissed");
-                load();
             }
 
             @Override public void onAdClicked() {

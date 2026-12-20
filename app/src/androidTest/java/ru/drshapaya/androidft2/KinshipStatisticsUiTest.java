@@ -16,6 +16,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
 
 /** Exercises the actual dialogs without persisting the synthetic family tree. */
 public final class KinshipStatisticsUiTest extends InstrumentationTestCase {
@@ -268,23 +269,30 @@ public final class KinshipStatisticsUiTest extends InstrumentationTestCase {
     public void testStatisticsScrollsAndShowsSampleCounts() throws Exception {
         getInstrumentation().runOnMainSync(() -> dialog = MainActivityStatistics.show(activity, "a"));
         getInstrumentation().waitForIdleSync();
-        boolean[] checks = new boolean[4];
+        View[] close = new View[1];
+        boolean[] checks = new boolean[3];
         getInstrumentation().runOnMainSync(() -> {
             View decor = dialog.getWindow().getDecorView();
             checks[0] = findText(decor, "Статистика дерева") != null;
             checks[1] = findText(decor, "Родителей с детьми в дереве") != null;
-            checks[2] = findText(decor, "Закрыть") != null;
+            ArrayList<View> buttons = new ArrayList<>();
+            decor.findViewsWithText(buttons, "Закрыть", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            close[0] = buttons.stream().filter(View::isClickable).findFirst().orElse(null);
             ScrollView scroll = findScroll(decor);
-            checks[3] = scroll != null && scroll.canScrollVertically(1);
+            checks[2] = scroll != null && scroll.canScrollVertically(1);
         });
         assertTrue("Title", checks[0]);
         assertTrue("Child sample size", checks[1]);
-        assertTrue("Close button", checks[2]);
-        assertTrue("All metric groups must remain reachable on a phone", checks[3]);
+        assertNotNull("Close button", close[0]);
+        assertTrue("All metric groups must remain reachable on a phone", checks[2]);
         capture("statistics-top.png");
         getInstrumentation().runOnMainSync(() -> findScroll(dialog.getWindow().getDecorView()).fullScroll(View.FOCUS_DOWN));
         getInstrumentation().waitForIdleSync();
         capture("statistics-bottom.png");
+        checkedMain(() -> {
+            assertTrue(close[0].performClick());
+            assertFalse(dialog.isShowing());
+        });
     }
 
     public void testStatisticsIsAccessibleFromMoreAndRemovedFromSettings() throws Exception {
@@ -467,10 +475,14 @@ public final class KinshipStatisticsUiTest extends InstrumentationTestCase {
     }
 
     private void chooseMode(int mode) {
-        getInstrumentation().runOnMainSync(() -> {
+        checkedMain(() -> {
             View decor = dialog.getWindow().getDecorView();
-            ((RadioGroup)decor.findViewWithTag("kinship.choices")).check(mode+1);
-            decor.findViewWithTag("kinship.apply").performClick();
+            View option = decor.findViewWithTag("kinship.option." + mode);
+            assertNotNull(option);
+            option.performClick();
+            RadioGroup choices = decor.findViewWithTag("kinship.choices");
+            assertEquals(option.getId(), choices.getCheckedRadioButtonId());
+            assertTrue(decor.findViewWithTag("kinship.apply").performClick());
         });
         getInstrumentation().waitForIdleSync();
     }

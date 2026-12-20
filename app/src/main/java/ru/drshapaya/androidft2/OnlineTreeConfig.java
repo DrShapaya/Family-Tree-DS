@@ -19,20 +19,21 @@ final class OnlineTreeConfig {
     private final OnlineSecrets secrets;
     private final File baseFile;
     private final File pendingFile;
-    private final AtomicFile atomicBase;
-    private final AtomicFile atomicPending;
+    private final File journals;
+    private final java.util.function.Supplier<String> documentId;
 
-    OnlineTreeConfig(Context context) {
+    OnlineTreeConfig(Context context, java.util.function.Supplier<String> documentId) {
         Context app = context.getApplicationContext();
         preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         secrets = new OnlineSecrets(app);
         baseFile = new File(app.getFilesDir(), "androidft-online-base.json");
         pendingFile = new File(app.getFilesDir(), "androidft-online-pending.json");
-        atomicBase = new AtomicFile(baseFile);
-        atomicPending = new AtomicFile(pendingFile);
+        journals = new File(app.getFilesDir(), "androidft-online-journal");
+        this.documentId = documentId;
     }
 
     String token() { return secrets.get(TOKEN); }
+    boolean tokenTemporarilyUnavailable() { return secrets.temporarilyUnavailable(TOKEN); }
     void setToken(String value) { secrets.put(TOKEN, value); }
     String inviteSecret() { return secrets.get(INVITE_SECRET); }
     void setInviteSecret(String value) { secrets.put(INVITE_SECRET, value); }
@@ -64,6 +65,23 @@ final class OnlineTreeConfig {
     long lastSyncAt() { return preferences.getLong("lastSyncAt", 0L); }
     long lastBackupAt() { return preferences.getLong("lastBackupAt", 0L); }
     boolean localEditPending() { return preferences.getBoolean("localEditPending", false); }
+    boolean documentMatches() {
+        return documentId.get().equals(preferences.getString("localDocumentId", ""))
+            && !accountId().isEmpty() && accountId().equals(treeAccountId());
+    }
+    boolean legacyBinding() { return preferences.getString("localDocumentId", "").isEmpty(); }
+
+    synchronized boolean bindLegacyDocument(String localJson) throws Exception {
+        if (!legacyBinding()) return documentMatches();
+        if (accountId().isEmpty() || !accountId().equals(treeAccountId()) || treeId().isEmpty()) return false;
+        String base = readAtomic(new AtomicFile(baseFile));
+        String pending = readAtomic(new AtomicFile(pendingFile));
+        if (base.isEmpty() || (pending.isEmpty() ? !localJson.equals(base) : !localJson.equals(pending))) return false;
+        requireCommit(preferences.edit().putString("localDocumentId", documentId.get()));
+        writeBase(base);
+        if (!pending.isEmpty()) writePending(pending);
+        return true;
+    }
 
     boolean signedIn() { return !token().isEmpty() && !login().isEmpty(); }
     boolean connected() { return signedIn() && !owner().isEmpty() && !repo().isEmpty(); }
@@ -86,7 +104,7 @@ final class OnlineTreeConfig {
         requireCommit(preferences.edit().putBoolean("canEdit", canEdit));
     }
 
-    void setTree(
+    synchronized void setTree(
         String owner,
         String repo,
         String treeId,
@@ -95,7 +113,9 @@ final class OnlineTreeConfig {
         boolean isOwner,
         String lastSha
     ) {
-        requireCommit(preferences.edit()
+        boolean sameTree = owner().equalsIgnoreCase(safe(owner)) && repo().equalsIgnoreCase(safe(repo))
+            && treeId().equals(safe(treeId)) && documentMatches();
+        SharedPreferences.Editor change = preferences.edit()
             .putString("owner", safe(owner))
             .putString("repo", safe(repo))
             .putString("treeId", safe(treeId))
@@ -103,10 +123,12 @@ final class OnlineTreeConfig {
             .putString("lastSha", safe(lastSha))
             .putString("lastEtag", "")
             .putString("treeAccountId", accountId())
+            .putString("localDocumentId", documentId.get())
             .putBoolean("isOwner", isOwner)
             .putBoolean("canEdit", isOwner)
-            .putLong("lastSyncAt", System.currentTimeMillis())
-            .putBoolean("localEditPending", false));
+            .putLong("lastSyncAt", System.currentTimeMillis());
+        if (!sameTree) change.putBoolean("localEditPending", false);
+        requireCommit(change);
         setInviteSecret(inviteSecret);
     }
 
@@ -124,7 +146,7 @@ final class OnlineTreeConfig {
             .putLong("lastBackupAt", Math.max(0L, createdAt)));
     }
 
-    void clearTree() {
+    synchronized void clearTree() {
         requireCommit(preferences.edit()
             .remove("owner")
             .remove("repo")
@@ -135,14 +157,14 @@ final class OnlineTreeConfig {
             .remove("isOwner")
             .remove("canEdit")
             .remove("treeAccountId")
+            .remove("localDocumentId")
             .remove("lastSyncAt")
             .remove("lastBackupAt")
             .remove("lastBackupHash")
             .remove("remoteMediaIds")
             .remove("localEditPending"));
         secrets.remove(INVITE_SECRET);
-        atomicBase.delete();
-        atomicPending.delete();
+        // Scoped journals remain available after detaching a tree.
     }
 
     void signOut() {
@@ -155,23 +177,33 @@ final class OnlineTreeConfig {
     }
 
     synchronized void writeBase(String json) throws Exception {
-        writeAtomic(atomicBase, json, "online.base.write");
+        writeAtomic(journal("base"), json, "online.base.write");
     }
 
     synchronized String readBase() {
-        return readAtomic(atomicBase);
+        return documentMatches() ? readAtomic(journal("base")) : "";
     }
 
     synchronized void writePending(String json) throws Exception {
-        writeAtomic(atomicPending, json, "online.pending.write");
+        writeAtomic(journal("pending"), json, "online.pending.write");
     }
 
     synchronized String readPending() {
-        return readAtomic(atomicPending);
+        return documentMatches() ? readAtomic(journal("pending")) : "";
     }
 
     synchronized void clearPending() {
-        atomicPending.delete();
+        if (documentMatches()) journal("pending").delete();
+    }
+
+    private AtomicFile journal(String kind) {
+        if (!documentMatches() || treeId().isEmpty() || accountId().isEmpty())
+            throw new IllegalStateException("Дерево не привязано к локальному документу");
+        if (!journals.isDirectory() && !journals.mkdirs())
+            throw new IllegalStateException("Не удалось создать журнал синхронизации");
+        String identity = documentId.get() + "\n" + treeAccountId() + "\n"
+            + owner().toLowerCase(java.util.Locale.ROOT) + "\n" + repo().toLowerCase(java.util.Locale.ROOT) + "\n" + treeId();
+        return new AtomicFile(new File(journals, java.util.UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)) + "-" + kind + ".json"));
     }
 
     String treeFullName() {

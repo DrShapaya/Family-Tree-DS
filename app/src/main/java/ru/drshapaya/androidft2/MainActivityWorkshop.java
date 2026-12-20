@@ -72,10 +72,9 @@ final class MainActivityWorkshop {
                 }
 
                 @Override public void onRewardedAdMessage(String message) {
-                    messages.accept(message);
+                    if (workshopDialog != null && workshopDialog.isShowing()) messages.accept(message);
                 }
             });
-        rewardedAds.load();
     }
 
     private TreeCanvasView treeView() {
@@ -97,7 +96,6 @@ final class MainActivityWorkshop {
 
     void open() {
         AnalyticsReporter.event("workshop_open");
-        rewardedAds.load();
         Dialog dialog = new Dialog(activity);
         workshopDialog = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -311,8 +309,18 @@ final class MainActivityWorkshop {
             updateWorkshopUi();
             return;
         }
-        rewardedAds.show();
-        updateWorkshopUi();
+        if (rewardedAds.isReady() || rewardedAds.isLoading()) {
+            rewardedAds.show();
+            updateWorkshopUi();
+            return;
+        }
+        new AppDialog(activity, ui, R.drawable.ic_menu_sparkles, "Вознаграждаемая реклама")
+            .message("Для показа рекламы используется Yandex Mobile Ads. Сервис получает технические данные устройства. Дерево и семейные записи не передаются в запросе приложения.")
+            .action("Отмена", false, null)
+            .action("Загрузить рекламу", true, () -> {
+                rewardedAds.show();
+                updateWorkshopUi();
+            }).show();
     }
 
     private void updateWorkshopUi() {

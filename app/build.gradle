@@ -1,11 +1,6 @@
 apply plugin: 'com.android.application'
 
-def localKeystorePropertiesFile = rootProject.file("keystore.properties")
-def legacyKeystorePropertiesFile =
-    rootProject.file("../legacy/capacitor-app/android/keystore.properties")
-def keystorePropertiesFile = localKeystorePropertiesFile.exists()
-    ? localKeystorePropertiesFile
-    : legacyKeystorePropertiesFile
+def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
@@ -61,11 +56,11 @@ android {
         applicationId 'ru.drshapaya.familytree'
         minSdk 24
         targetSdk 36
-        versionCode 311
-        versionName '2.8.3'
+        versionCode 312
+        versionName '2.9.0'
         manifestPlaceholders = [appLabel: "Family Tree DS"]
         buildConfigField "String", "GITHUB_CLIENT_ID", "\"${githubClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-        buildConfigField "String", "GITHUB_CLIENT_SECRET", "\"${githubClientSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        buildConfigField "String", "GITHUB_CLIENT_SECRET", '""'
         buildConfigField "String", "APPMETRICA_API_KEY", "\"${appMetricaApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         buildConfigField "String", "YANDEX_REWARDED_AD_UNIT_ID", "\"demo-rewarded-yandex\""
     }
@@ -92,6 +87,7 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField "String", "GITHUB_CLIENT_SECRET", "\"${githubClientSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\""
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
             manifestPlaceholders = [appLabel: "Family Tree DS Debug"]
@@ -148,6 +144,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 
 dependencies {
     implementation 'ru.rustore.sdk:review:10.5.2'
+    implementation 'ru.rustore.sdk:appupdate:10.5.2'
     implementation 'com.yandex.android:mobileads:8.6.0'
     implementation 'io.appmetrica.analytics:analytics:8.5.1'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.0'
@@ -156,10 +153,10 @@ dependencies {
     // Device rendering checks use the platform test runner, without app runtime dependencies.
     // AGP 8 exposes the SDK path as a String, so android.sdkDirectory is not
     // available here during the connected-test configuration phase.
-    def androidSdkDir = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
-    if (androidSdkDir == null || androidSdkDir.trim().isEmpty()) {
-        androidSdkDir = new File(System.getProperty("user.home"), "AppData/Local/Android/Sdk").absolutePath
-    }
+    def localProperties = new Properties()
+    def localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) localPropertiesFile.withInputStream { localProperties.load(it) }
+    def androidSdkDir = localProperties.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     androidTestCompileOnly files("${androidSdkDir}/platforms/android-36/optional/android.test.base.jar")
     androidTestCompileOnly files("${androidSdkDir}/platforms/android-36/optional/android.test.runner.jar")
 }

@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
     static final String KINSHIP_TAGS_ROOT = "root";
     static final String KINSHIP_TAGS_SELECTED = "selected";
     private static final String STATE_SETTINGS_SCROLL = "settings_scroll";
+    private static final String STATE_ACTIVITY_RESULTS = "pending_activity_results";
     private static final String PREF_UI_SCALE = "ui_scale";
     private static final String PREF_FONT_SCALE = "font_scale";
     private static final long TREE_HINT_AUTO_HIDE_MS = 5L * 60L * 1000L;
@@ -238,6 +239,7 @@ public final class MainActivity extends Activity {
     private MainActivityOnline onlineModule;
     private OnlineTreeManager onlineManager;
     private TreeSaveCoordinator saveCoordinator;
+    private boolean replacingTree;
     private LayoutTrainingStore layoutTraining;
     MainActivityQuality qualityModule;
     private MainActivityPersonMenus personMenusModule;
@@ -269,6 +271,7 @@ public final class MainActivity extends Activity {
     private OnBackInvokedCallback backInvokedCallback;
     private boolean activityStarted;
     private StartupSplash startupSplash;
+    private final ArrayList<Bundle> pendingActivityResults = new ArrayList<>();
     private RuStoreReviewPrompter reviewPrompter;
     private boolean reviewScreenReady;
     private boolean reviewTouchActive;
@@ -288,6 +291,10 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         StartupSplash.applyLaunchTheme(this);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            ArrayList<Bundle> results = savedInstanceState.getParcelableArrayList(STATE_ACTIVITY_RESULTS);
+            if (results != null) pendingActivityResults.addAll(results);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backInvokedCallback = this::handlePredictiveBack;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -304,6 +311,7 @@ public final class MainActivity extends Activity {
         startupSplash = new StartupSplash(this, savedInstanceState);
         StartupSplash splash = startupSplash;
         new Thread(() -> {
+            TreeMediaStore.cleanAbandonedImports(this);
             StartupSplashView.Artwork artwork = splash.prepareArtwork();
             runOnUiThread(() -> splash.setArtwork(artwork));
             TreeState loaded = store.load();
@@ -318,6 +326,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (!pendingActivityResults.isEmpty()) {
+            outState.putParcelableArrayList(STATE_ACTIVITY_RESULTS, new ArrayList<>(pendingActivityResults));
+        }
         // Theme and language changes recreate the activity from Settings; reopen it there.
         if ("settings".equals(activePanel)) {
             outState.putString(STATE_ACTIVE_PANEL, activePanel);
@@ -391,7 +402,11 @@ public final class MainActivity extends Activity {
         biographyShareModule = new MainActivityBiographyShare(this);
         onlineManager = new OnlineTreeManager(this, store, new OnlineTreeManager.Listener() {
             @Override public void onRemoteTree(TreeState remote, String message) {
-                applyOnlineTree(remote, message);
+                applyOnlineTree(remote, message, ignored -> {});
+            }
+
+            @Override public void onRemoteTree(TreeState remote, String message, java.util.function.Consumer<Boolean> completion) {
+                applyOnlineTree(remote, message, completion);
             }
 
             @Override public void onMediaChanged() {
@@ -427,7 +442,11 @@ public final class MainActivity extends Activity {
             () -> historyModule.commitPendingUndo(),
             new TreeSaveCoordinator.Listener() {
                 @Override public void onSaveError() {
-                    toast("Не удалось сохранить дерево");
+                    if (editorModule == null || !editorModule.hasSaveStatus()) toast("Не удалось сохранить дерево");
+                }
+
+                @Override public void onStatusChanged() {
+                    if (editorModule != null) editorModule.refreshSaveStatus();
                 }
 
                 @Override public void onSaved(TreeState snapshot) {
@@ -444,11 +463,17 @@ public final class MainActivity extends Activity {
         TreeLayoutEngine.ensurePositions(state);
         buildUi();
         bindState();
-        onlineManager.reconcileLocalTree(state);
-        if (activityStarted) onlineManager.startForegroundChecks();
+        if (!store.recoveryRequired()) {
+            onlineManager.reconcileLocalTree(state);
+            if (activityStarted) onlineManager.startForegroundChecks();
+        }
         String recoveryNotice = store.consumeRecoveryNotice();
-        if (!recoveryNotice.isEmpty()) toast(recoveryNotice);
-        handleIncomingIntent(getIntent());
+        if (store.recoveryRequired()) {
+            showRecoveryDialog(recoveryNotice);
+        } else {
+            if (!recoveryNotice.isEmpty()) toast(recoveryNotice);
+            handleIncomingIntent(getIntent());
+        }
         if (pendingSettingsScrollY >= 0) {
             int scrollY = pendingSettingsScrollY;
             pendingSettingsScrollY = -1;
@@ -457,7 +482,7 @@ public final class MainActivity extends Activity {
         }
         Runnable afterStartup = () -> {
             reviewScreenReady = true;
-            if (!isFinishing() && !isDestroyed() && stage != null) {
+            if (!store.recoveryRequired() && !isFinishing() && !isDestroyed() && stage != null) {
                 stage.postDelayed(this::offerTrainingIfNeeded, 420);
             }
         };
@@ -473,6 +498,13 @@ public final class MainActivity extends Activity {
         // language change, with the canvas at a temporary size. Until the person touches the
         // tree, every size change fits it again, after the tool rail has updated its inset.
         treeView.addOnLayoutChangeListener(startupRefit);
+        // Android can deliver a file-picker result while the tree is still loading.
+        List<Bundle> results = new ArrayList<>(pendingActivityResults);
+        pendingActivityResults.clear();
+        for (Bundle result : results) {
+            dispatchActivityResult(result.getInt("request"), result.getInt("result"),
+                result.getParcelable("data"));
+        }
     }
 
     private final View.OnLayoutChangeListener startupRefit =
@@ -613,7 +645,7 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         activityStarted = true;
-        if (onlineManager != null) onlineManager.startForegroundChecks();
+        if (onlineManager != null && !store.recoveryRequired()) onlineManager.startForegroundChecks();
     }
 
     @Override
@@ -2676,16 +2708,6 @@ public final class MainActivity extends Activity {
                 refreshSettingsIfVisible();
             });
         gridRow.setTag("settings.gridVisible");
-        gridRow.setContentDescription(tr("Сетка на фоне"));
-        gridRow.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override
-            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName("android.widget.Switch");
-                info.setCheckable(true);
-                info.setChecked(state.gridVisible);
-            }
-        });
         panel.addView(gridRow);
         panel.addView(scaleChoiceRow(
             R.drawable.ic_menu_sliders,
@@ -2726,6 +2748,21 @@ public final class MainActivity extends Activity {
         panel.addView(settingSwitchRow(compactCards ? R.drawable.ic_menu_compress : R.drawable.ic_menu_expand, "Компактные карточки", compactCards, "Переключает обычные карточки 4 на 7 на компактные 3 на 5. Линии автоматически подстраиваются под размер.", v -> toggleCompactCards()));
         panel.addView(settingSwitchRow(focusTree ? R.drawable.ic_menu_focus_off : R.drawable.ic_menu_focus, "Фокус на дереве", focusTree, "Оставляет больше места дереву и делает нижнюю панель компактнее.", v -> toggleFocusTree()));
         panel.addView(settingsSection("Дерево и данные"));
+        View analytics = settingSwitchRow(R.drawable.ic_menu_info,
+            "Статистика использования", () -> AnalyticsReporter.allowed(this),
+            "Разрешить AppMetrica отправлять техническую статистику использования. Имена и семейные записи не включаются в события приложения.",
+            v -> {
+                boolean enabled = !AnalyticsReporter.allowed(this);
+                AnalyticsReporter.setAllowed(getApplication(), enabled);
+                LinearLayout row = (LinearLayout) v;
+                FrameLayout toggle = (FrameLayout) row.getChildAt(row.getChildCount() - 1);
+                toggle.setBackground(toggleBg(enabled));
+                positionToggleThumb(toggle, enabled);
+            });
+        analytics.setTag("settings.analyticsAllowed");
+        panel.addView(analytics);
+        panel.addView(menuRow(R.drawable.ic_menu_info, "Данные и конфиденциальность",
+            "Локальное хранение, статистика и реклама", v -> showPrivacyDetails()));
         panel.addView(menuRow(
             R.drawable.ic_menu_trash,
             "Удалить всё дерево",
@@ -2744,6 +2781,15 @@ public final class MainActivity extends Activity {
         section.setIncludeFontPadding(false);
         section.setPadding(dp(4), dp(8), 0, dp(6));
         return section;
+    }
+
+    private void showPrivacyDetails() {
+        AppDialog.create(this, R.drawable.ic_menu_info, "Данные и конфиденциальность")
+            .message("Семейное дерево, фотографии и документы остаются на устройстве. Для переноса используйте файл .ftree. "
+                + "При подключении общего дерева данные хранятся также в выбранном приватном репозитории GitHub. "
+                + "AppMetrica получает технические события только при включённой статистике. "
+                + "Yandex Mobile Ads используется для вознаграждаемой рекламы по вашему запросу.")
+            .action("Закрыть", true, null).show();
     }
 
     private View scaleChoiceRow(
@@ -2812,7 +2858,7 @@ public final class MainActivity extends Activity {
         choice.setBackground(selected
             ? panelBg(AppThemePalette.isDark() ? AppThemePalette.ctaSecondary() : AppThemePalette.secondary(), dp(7), Color.argb(70, 255, 255, 255))
             : panelBg(Color.TRANSPARENT, dp(7), Color.TRANSPARENT));
-        choice.setContentDescription(tr(group + ": " + label));
+        choice.setContentDescription(tr(group) + ": " + tr(label));
         choice.setOnClickListener(v -> setter.accept(value));
         return choice;
     }
@@ -3030,8 +3076,11 @@ public final class MainActivity extends Activity {
         refreshLockUi();
     }
 
-    private void applyOnlineTree(TreeState remote, String message) {
-        if (remote == null || isFinishing() || isDestroyed()) return;
+    private void applyOnlineTree(TreeState remote, String message, java.util.function.Consumer<Boolean> completion) {
+        if (remote == null || isFinishing() || isDestroyed() || store.recoveryRequired() || replacingTree || saveCoordinator == null) {
+            completion.accept(false);
+            return;
+        }
         TreeState local = state;
         if (local != null) {
             remote.theme = local.theme;
@@ -3081,16 +3130,28 @@ public final class MainActivity extends Activity {
             if (remote.omittedAlbumFields.contains("familyAlbums")) remote.familyAlbums.addAll(local.familyAlbums);
             if (remote.people.containsKey(local.selectedId)) remote.selectedId = local.selectedId;
         }
-        state = remote;
-        if (historyModule != null) historyModule.cancelPendingUndo();
-        undoStack.clear();
-        redoStack.clear();
-        resetTransientCanvasModes(false);
-        applyStateSettings();
-        TreeLayoutEngine.ensurePositions(state);
-        bindState();
-        if (saveCoordinator != null) saveCoordinator.requestImmediate();
-        if (message != null && !message.isEmpty()) toast(message);
+        TreeLayoutEngine.ensurePositions(remote);
+        historyModule.commitPendingUndo();
+        replacingTree = true;
+        treeView.setEditLocked(true);
+        refreshLockUi();
+        saveCoordinator.acceptRemoteThen(local, remote, saved -> {
+            replacingTree = false;
+            if (saved) {
+                state = remote;
+                historyModule.cancelPendingUndo();
+                undoStack.clear();
+                redoStack.clear();
+                resetTransientCanvasModes(false);
+                applyStateSettings();
+                bindState();
+                BirthdayWidgetProvider.updateAll(this, remote);
+                if (message != null && !message.isEmpty()) toast(message);
+            }
+            treeView.setEditLocked(editingBlocked());
+            refreshLockUi();
+            completion.accept(saved);
+        });
     }
 
     private static void copyAlbumMedia(
@@ -3103,6 +3164,10 @@ public final class MainActivity extends Activity {
     }
 
     void openOnlineMenu() {
+        if (store.recoveryRequired() || replacingTree) {
+            toast("Сначала завершите восстановление дерева");
+            return;
+        }
         if (onlineModule != null) onlineModule.openDashboard();
     }
 
@@ -3158,7 +3223,93 @@ public final class MainActivity extends Activity {
     }
 
     boolean editingBlocked() {
-        return editLocked || onlineReadOnly;
+        return editLocked || onlineReadOnly || replacingTree || (store != null && store.recoveryRequired());
+    }
+
+    boolean canReplaceLocalTree() {
+        if (!requireEditingEnabled()) return false;
+        if (onlineManager != null && onlineManager.hasTreeBinding()) {
+            toast("Сначала сохраните копию и отключите общее дерево");
+            return false;
+        }
+        return true;
+    }
+    boolean hasOnlineTreeBinding() { return onlineManager != null && onlineManager.hasTreeBinding(); }
+    void saveOnlineBackupCopy(TreeState state) { filesModule.saveOnlineBackupCopy(state); }
+
+    void saveBeforeOnlineAction(Runnable action) {
+        if (saveCoordinator == null || replacingTree || store.recoveryRequired()) return;
+        syncSettingsToState();
+        saveCoordinator.saveThen(saved -> {
+            if (saved && !isDestroyed() && !isFinishing()) action.run();
+            else toast("Сначала сохраните текущее дерево");
+        });
+    }
+
+    private void showRecoveryDialog(String message) {
+        AppDialog dialog = AppDialog.create(this, R.drawable.ic_menu_undo, "Требуется восстановление")
+            .message(message)
+            .choice(R.drawable.ic_menu_upload, "Сохранить исходный файл", "", () -> filesModule.saveRecoveryOriginal())
+            .choice(R.drawable.ic_menu_undo, "Сохранённые версии", "", () -> filesModule.openVersions());
+        dialog.action("Закрыть", false, null)
+            .action("Начать новое дерево", true, () -> showStyledConfirmation(
+                R.drawable.ic_menu_sparkles, "Создать новое дерево?", "Исходные файлы останутся в папке восстановления.",
+                "Продолжить", false, () -> recoverLocalTree(new TreeState())));
+        dialog.show();
+    }
+
+    void recoverLocalTree(TreeState replacement) {
+        if (!store.recoveryRequired() || replacingTree) return;
+        replacingTree = true;
+        new Thread(() -> {
+            boolean saved = store.recoverWith(replacement);
+            runOnUiThread(() -> {
+                replacingTree = false;
+                if (saved && !isDestroyed()) {
+                    if (onlineManager != null && onlineManager.hasTreeBinding()) onlineManager.disconnectTree();
+                    recreate();
+                } else toast("Не удалось восстановить дерево");
+            });
+        }, "tree-recovery-writer").start();
+    }
+
+    long requestedSaveRevision() { return saveCoordinator == null ? 0 : saveCoordinator.revision(); }
+
+    String localSaveStatus() {
+        return saveCoordinator == null ? "Сохраняем на устройстве…" : saveCoordinator.statusText();
+    }
+
+    boolean localSaveFailed() { return saveCoordinator != null && saveCoordinator.saveFailed(); }
+
+    void retryLocalSave() {
+        if (saveCoordinator != null && saveCoordinator.saveFailed() && !editingBlocked()) saveCoordinator.requestImmediate();
+    }
+
+    void replaceLocalTree(TreeState replacement, boolean newDocument, String action, String detail,
+                          java.util.function.Consumer<Boolean> completion) {
+        if (!canReplaceLocalTree() || saveCoordinator == null) {
+            completion.accept(false);
+            return;
+        }
+        historyModule.commitPendingUndo();
+        TreeState previous = state;
+        MainActivityHistory.addAction(replacement, action, detail);
+        replacingTree = true;
+        if (treeView != null) treeView.setEditLocked(true);
+        refreshLockUi();
+        saveCoordinator.replaceThen(previous, replacement, newDocument, saved -> {
+            replacingTree = false;
+            if (saved) {
+                historyModule.recordReplacement(previous, replacement, action);
+                state = replacement;
+                resetTransientCanvasModes(false);
+                applyStateSettings();
+                bindState();
+            } else toast("Не удалось заменить дерево. Прежняя версия сохранена.");
+            if (treeView != null) treeView.setEditLocked(editingBlocked());
+            refreshLockUi();
+            completion.accept(saved);
+        });
     }
 
     boolean requireEditingEnabled() {
@@ -3216,6 +3367,10 @@ public final class MainActivity extends Activity {
 
     void showEditingLockedPrompt() {
         if (!editingBlocked() || isFinishing() || isDestroyed()) return;
+        if (store.recoveryRequired()) {
+            showRecoveryDialog("Исходные файлы сохранены. Выберите способ восстановления.");
+            return;
+        }
         toastHandler.removeCallbacks(dismissLockedEditPromptRunnable);
         if (lockedEditPromptDialog != null && lockedEditPromptDialog.isShowing()) {
             toastHandler.postDelayed(dismissLockedEditPromptRunnable, 3600L);
@@ -3502,21 +3657,23 @@ public final class MainActivity extends Activity {
         if (!requireEditingEnabled()) return;
         Person current = state.selectedPerson();
         if (current == null) return;
+        int separator = action.indexOf('|');
+        String command = separator < 0 ? action : action.substring(0, separator);
         // Editor quick actions and the add-person popup share this entry point.
         // Resolve relationship choices before recording undo or creating a card.
-        if ("add-partner".equals(action)) {
+        if ("add-partner".equals(command)) {
             addPersonMenuModule.requestAddPartner(current);
             return;
         }
-        if (action.startsWith("add-children-") && action.indexOf('|') < 0) {
-            addPersonMenuModule.requestAddChildren(current, Math.min(4, countFromAction(action, 1)));
+        if (command.startsWith("add-children-") && separator < 0) {
+            addPersonMenuModule.requestAddChildren(current, Math.min(4, countFromAction(command, 1)));
             return;
         }
         recordUndo();
         java.util.List<String> newIds = new java.util.ArrayList<>();
 
-        if (action.startsWith("add-parents-")) {
-            int count = Math.min(2, countFromAction(action, 1));
+        if (command.startsWith("add-parents-")) {
+            int count = Math.min(2, countFromAction(command, 1));
             java.util.List<String> existingParents = parentIdsOf(current.id);
             java.util.List<String> siblingFamily = state.siblingFamilyTargetsForNewParent(
                 current.id,
@@ -3541,8 +3698,8 @@ public final class MainActivity extends Activity {
                 state.addRelation("partner", existingParent, newParent, "left");
                 state.copyParentLinks(existingParent, newParent);
             }
-        } else if (action.startsWith("add-children-")) {
-            int count = Math.min(4, countFromAction(action, 1));
+        } else if (command.startsWith("add-children-")) {
+            int count = Math.min(4, countFromAction(command, 1));
             String partner = coParentFromAction(action, current.id);
             java.util.List<String> parentIds = new java.util.ArrayList<>();
             parentIds.add(current.id);
@@ -3559,17 +3716,16 @@ public final class MainActivity extends Activity {
                 linkChildToSiblings(parentIds, created.id);
                 newIds.add(created.id);
             }
-        } else if (action.startsWith("add-partner")) {
+        } else if (command.startsWith("add-partner")) {
             float[] spot = positionNear(current, -320f, 0f);
             Person created = state.addPerson(tr("Новый партнёр"), spot[0], spot[1]);
             state.addRelation("partner", current.id, created.id, "left");
-            if ("add-partner-with-children".equals(action)
-                || "add-partner".equals(action)) {
+            if ("add-partner-with-children".equals(command)) {
                 state.copyParentLinks(current.id, created.id);
             }
             newIds.add(created.id);
-        } else if (action.startsWith("add-siblings-") || "add-sibling".equals(action)) {
-            int count = "add-sibling".equals(action) ? 1 : Math.min(3, countFromAction(action, 1));
+        } else if (command.startsWith("add-siblings-") || "add-sibling".equals(command)) {
+            int count = "add-sibling".equals(command) ? 1 : Math.min(3, countFromAction(command, 1));
             java.util.List<String> parents = parentIdsOf(current.id);
             java.util.List<String> existingSiblings = siblingIdsOf(current.id);
             for (int i = 0; i < count; i++) {
@@ -3603,18 +3759,15 @@ public final class MainActivity extends Activity {
         recordAction(label, current.name.isEmpty() ? "Без имени" : current.name);
         state.selectedId = newId;
         arrangeAfterPersonAddedIfEnabled();
-        AnalyticsReporter.personAdded(action, newIds.size(), false, state);
+        AnalyticsReporter.personAdded(command, newIds.size(), false, state);
         saveToast(newIds.size() > 1 ? "Карточки добавлены: " + newIds.size() : "Родственник добавлен");
         bindState();
         treeView.invalidate();
     }
 
-    private int countFromAction(String action, int fallback) {
+    private int countFromAction(String command, int fallback) {
         try {
-            String value = action.substring(action.lastIndexOf('-') + 1);
-            int separator = value.indexOf('|');
-            if (separator >= 0) value = value.substring(0, separator);
-            return Math.max(1, Integer.parseInt(value));
+            return Math.max(1, Integer.parseInt(command.substring(command.lastIndexOf('-') + 1)));
         } catch (Exception ignored) {
             return fallback;
         }
@@ -4059,25 +4212,25 @@ public final class MainActivity extends Activity {
     }
 
     private void deleteWholeTree() {
-        if (state == null) return;
+        if (state == null || !canReplaceLocalTree()) return;
         int peopleCount = state.people.size();
         int linksCount = state.links.size();
-        recordUndo("Удалено всё дерево", peopleCount + " карточек");
-        state.people.clear();
-        state.links.clear();
-        state.guides.clear();
-        state.rootId = "";
-        state.selectedId = "";
-        branchMode = "all";
-        branchAnchorId = "";
-        pendingBranchMode = "";
-        resetTransientCanvasModes(false);
-        saveOnly();
-        AnalyticsReporter.personDeleted(peopleCount, true, peopleCount, linksCount);
-        bindState();
-        showPanel("");
-        treeView.invalidate();
-        toast("Дерево удалено");
+        TreeState replacement = TreeStateCopier.copy(state);
+        replacement.people.clear();
+        replacement.links.clear();
+        replacement.guides.clear();
+        replacement.rootId = "";
+        replacement.selectedId = "";
+        replaceLocalTree(replacement, true, "Удалено всё дерево", peopleCount + " карточек", saved -> {
+            if (!saved) return;
+            branchMode = "all";
+            branchAnchorId = "";
+            pendingBranchMode = "";
+            AnalyticsReporter.personDeleted(peopleCount, true, peopleCount, linksCount);
+            showPanel("");
+            treeView.invalidate();
+            toast("Дерево удалено");
+        });
     }
 
     private void clearLastPerson(Person person) {
@@ -5173,6 +5326,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean saveOnly() {
+        if (replacingTree || store.recoveryRequired()) return false;
         if (treeStartActions != null) treeStartActions.refresh();
         syncSettingsToState();
         if (onlineManager != null) state.localEditEpoch = onlineManager.markLocalTreeChanged();
@@ -5186,11 +5340,13 @@ public final class MainActivity extends Activity {
     }
 
     void saveToast(String message) {
+        if (replacingTree || store.recoveryRequired()) return;
         syncSettingsToState();
         if (onlineManager != null) state.localEditEpoch = onlineManager.markLocalTreeChanged();
-        if (saveCoordinator != null) saveCoordinator.requestImmediate();
         updateStats();
-        toast(message);
+        if (saveCoordinator != null) saveCoordinator.saveThen(saved -> {
+            if (saved) toast(message);
+        });
     }
 
     void updateStats() {
@@ -5212,6 +5368,18 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (filesModule == null) {
+            Bundle result = new Bundle();
+            result.putInt("request", requestCode);
+            result.putInt("result", resultCode);
+            result.putParcelable("data", data == null ? null : new Intent(data));
+            pendingActivityResults.add(result);
+            return;
+        }
+        dispatchActivityResult(requestCode, resultCode, data);
+    }
+
+    private void dispatchActivityResult(int requestCode, int resultCode, Intent data) {
         if (peopleModule != null) peopleModule.onActivityResult(requestCode, resultCode, data);
         filesModule.onActivityResult(requestCode, resultCode, data);
     }
@@ -6007,8 +6175,13 @@ public final class MainActivity extends Activity {
     }
 
     private void installRowHelp(View row, String label, String help) {
-        if (help == null || help.trim().isEmpty()) return;
-        row.setOnLongClickListener(v -> {
+        installRowHelp(row, label, help, null);
+    }
+
+    private void installRowHelp(View row, String label, String help, java.util.function.BooleanSupplier checked) {
+        boolean hasHelp = help != null && !help.trim().isEmpty();
+        if (!hasHelp && checked == null) return;
+        if (hasHelp) row.setOnLongClickListener(v -> {
             showHelp(label, help);
             return true;
         });
@@ -6016,7 +6189,13 @@ public final class MainActivity extends Activity {
             @Override
             public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
-                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                if (checked != null) {
+                    info.setClassName("android.widget.Switch");
+                    info.setContentDescription(tr(label));
+                    info.setCheckable(true);
+                    info.setChecked(checked.getAsBoolean());
+                }
+                if (hasHelp) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
                     android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, tr("Подробнее")));
             }
         });
@@ -6144,6 +6323,12 @@ public final class MainActivity extends Activity {
     }
 
     private View settingSwitchRow(int iconRes, String label, boolean enabled, String helpText, View.OnClickListener listener) {
+        return settingSwitchRow(iconRes, label, () -> enabled, helpText, listener);
+    }
+
+    private View settingSwitchRow(int iconRes, String label, java.util.function.BooleanSupplier checked,
+                                  String helpText, View.OnClickListener listener) {
+        boolean enabled = checked.getAsBoolean();
         String subtitle = MenuRowSubtitles.forRow(label, helpText);
         LinearLayout row = rowBody(iconRes, label, subtitle, AppThemePalette.primary(), Color.rgb(28, 34, 38));
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(56));
@@ -6157,7 +6342,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(dp(44), dp(26));
         toggleParams.setMargins(dp(8), 0, 0, 0);
         row.addView(toggle, toggleParams);
-        installRowHelp(row, label, helpText);
+        row.setFocusable(true);
+        installRowHelp(row, label, helpText, checked);
         return row;
     }
 

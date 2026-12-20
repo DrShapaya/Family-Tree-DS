@@ -36,9 +36,15 @@ public final class CardColorLinksTest extends InstrumentationTestCase {
                     assertEquals(mode + " mother", Color.BLUE, bitmap.getPixel(470, 480));
                     assertEquals(mode + " child", Color.GREEN, bitmap.getPixel(240, 876));
                 }
-                // Moving and recoloring must invalidate route geometry and use live colors.
-                state.people.get("child").y = 80f;
-                state.people.get("child").color = Color.MAGENTA;
+                Person child = state.people.get("child");
+                child.color = Color.MAGENTA;
+                Method startDrag = TreeCanvasView.class.getDeclaredMethod("startCardDrag", Person.class);
+                Method drag = TreeCanvasView.class.getDeclaredMethod("moveDraggedCards", float.class, float.class);
+                startDrag.setAccessible(true);
+                drag.setAccessible(true);
+                startDrag.invoke(view, child);
+                drag.invoke(view, 0f, 80f - child.y);
+                assertEquals(80f, child.y, 0f);
                 bitmap.eraseColor(Color.TRANSPARENT);
                 draw.invoke(view, new Canvas(bitmap), new RectF(0, 0, 1200, 1200));
                 FamilyLineRouter.FamilyRoute route = FamilyLineRouter.build(state,

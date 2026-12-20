@@ -26,10 +26,13 @@ final class TreeImportIO {
 
     static final class Result {
         final TreeState state;
-        int missingPhotos, unresolvedReferences, embeddedPhotos, recoveredTextLines, ambiguousPhotos;
+        int missingPhotos, missingMedia, unresolvedReferences, embeddedPhotos, recoveredTextLines, ambiguousPhotos;
         Result(TreeState state) { this.state = state; }
         String notice(boolean english) {
             StringBuilder s = new StringBuilder();
+            if (missingMedia > 0) s.append(english
+                ? "Missing media files: " + missingMedia + ". This copy is incomplete.\n\n"
+                : "Отсутствуют медиафайлы: " + missingMedia + ". Копия неполная.\n\n");
             if(recoveredTextLines>0) s.append(english
                 ? "Non-standard GEDCOM text lines recovered: " + recoveredTextLines + ". Notes were preserved.\n\n"
                 : "Восстановлены нестандартные строки текста GEDCOM: " + recoveredTextLines + ". Заметки сохранены.\n\n");
@@ -52,7 +55,11 @@ final class TreeImportIO {
     static Result readText(InputStream input, TreeStore store) throws Exception {
         String text = decodeText(readBytes(input, MAX_TEXT));
         if (TreeStore.normalizeImportedText(text).startsWith("<")) return new Result(TreeXmlReader.read(text));
-        if (!TreeStore.looksLikeGedcom(TreeStore.normalizeImportedText(text))) return new Result(store.parse(text));
+        if (!TreeStore.looksLikeGedcom(TreeStore.normalizeImportedText(text))) {
+            Result result = new Result(store.parse(text));
+            for (String id : TreePackageIO.referencedMedia(result.state)) if (!store.mediaStore().exists(id)) result.missingMedia++;
+            return result;
+        }
         GedcomReader.Result parsed = GedcomReader.read(text);
         Result result = result(parsed);
         result.missingPhotos = parsed.photos.size();
@@ -68,6 +75,8 @@ final class TreeImportIO {
                 int n;
                 while ((n = source.read(buffer)) != -1) {
                     total += n;
+                    if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
+                    if (total > TreePackageIO.MAX_PACKAGE_BYTES) throw new IOException("Размер архива превышает 1 ГБ");
                     if(total>=nextSpaceCheck) {
                         store.mediaStore().ensureFreeSpace(8L * 1024 * 1024);
                         nextSpaceCheck=total+8L * 1024 * 1024;
@@ -77,22 +86,32 @@ final class TreeImportIO {
             }
             try (ZipFile zip = new ZipFile(staged)) {
                 if (zip.getEntry("manifest.json") != null && zip.getEntry("tree.json") != null) {
-                    return new Result(TreePackageIO.readStaged(staged, store));
+                    Result result = new Result(TreePackageIO.readStaged(staged, store));
+                    for (String id : TreePackageIO.referencedMedia(result.state)) {
+                        if (!store.mediaStore().exists(id)) result.missingMedia++;
+                    }
+                    return result;
                 }
                 Map<String, ZipEntry> entries = new LinkedHashMap<>();
                 List<String> trees = new ArrayList<>();
                 java.util.Set<String> ambiguous=new java.util.HashSet<>();
                 Enumeration<? extends ZipEntry> all = zip.entries();
                 int count = 0;
+                long unpacked = 0L;
                 while (all.hasMoreElements()) {
                     ZipEntry e = all.nextElement();
                     if (++count > 10_000) throw new IOException("Слишком много файлов в архиве");
+                    if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
                     String name = safePath(e.getName());
                     if (name.isEmpty()) throw new IOException("Недопустимый путь в архиве");
                     if (e.isDirectory() || name.startsWith("__MACOSX/")) continue;
                     String lower = name.toLowerCase(Locale.ROOT);
                     boolean isTree=lower.endsWith(".ged") || lower.endsWith(".gedcom");
                     if(!isTree && imageMime(name).isEmpty()) continue;
+                    long size = e.getSize();
+                    if (size < 0 || size > TreePackageIO.MAX_PACKAGE_BYTES - unpacked)
+                        throw new IOException("Распакованные данные импорта превышают 1 ГБ");
+                    unpacked += size;
                     if(ambiguous.contains(name)) continue;
                     ZipEntry previous=entries.get(name);
                     if(previous!=null) {
@@ -114,6 +133,7 @@ final class TreeImportIO {
                 Result result = result(parsed);
                 result.ambiguousPhotos=ambiguous.size();
                 Map<String, String> imported = new LinkedHashMap<>();
+                long importedBytes = 0;
                 for (Map.Entry<String, List<String>> photo : parsed.photos.entrySet()) {
                     String mediaId = "";
                     for (String reference : photo.getValue()) {
@@ -121,8 +141,12 @@ final class TreeImportIO {
                         if (match.isEmpty() || imageMime(match).isEmpty()) continue;
                         mediaId = imported.get(match);
                         if (mediaId == null) {
+                            if (imported.size() >= 2000) throw new IOException("Слишком много фотографий в архиве");
                             try (InputStream input = zip.getInputStream(entries.get(match))) {
                                 TreeMediaStore.StoredMedia stored = store.mediaStore().importPhoto(input, match, imageMime(match));
+                                importedBytes += stored.size;
+                                if (importedBytes > TreePackageIO.MAX_PACKAGE_BYTES)
+                                    throw new IOException("Распакованные фотографии превышают 1 ГБ");
                                 mediaId = stored.id;
                                 imported.put(match, mediaId);
                             }
@@ -208,6 +232,7 @@ final class TreeImportIO {
         byte[] buffer = new byte[8192];
         int n;
         while ((n = input.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
             if ((long) out.size() + n > limit) throw new IOException("Файл превышает допустимый размер");
             out.write(buffer, 0, n);
         }

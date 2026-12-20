@@ -12,7 +12,6 @@ import android.os.SystemClock;
 import android.test.InstrumentationTestCase;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inspector.WindowInspector;
 import android.widget.EditText;
 import android.widget.TextView;
 import java.io.File;
@@ -54,7 +53,7 @@ public final class FirstRunUiTest extends InstrumentationTestCase {
         if (activity != null) {
             java.util.concurrent.CountDownLatch saved=new java.util.concurrent.CountDownLatch(1);
             main(() -> {
-                for (View root : WindowInspector.getGlobalWindowViews()) {
+                for (View root : TestWindowRoots.views()) {
                     if (root != activity.getWindow().getDecorView()) root.dispatchKeyEvent(
                         new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK));
                 }
@@ -86,7 +85,7 @@ public final class FirstRunUiTest extends InstrumentationTestCase {
         try { Method m=target.getClass().getDeclaredMethod(name, types); m.setAccessible(true); return m.invoke(target,args); }
         catch (Exception e) { throw new AssertionError(e); }
     }
-    private View root() { List<View> roots=WindowInspector.getGlobalWindowViews(); return roots.get(roots.size()-1); }
+    private View root() { List<View> roots=TestWindowRoots.views(); return roots.get(roots.size()-1); }
     private View text(View root, String value) {
         if (root instanceof TextView && value.contentEquals(((TextView)root).getText())) return root;
         if (root instanceof ViewGroup) for (int i=0;i<((ViewGroup)root).getChildCount();i++) {
@@ -95,7 +94,7 @@ public final class FirstRunUiTest extends InstrumentationTestCase {
         return null;
     }
     private void click(String value) { main(() -> { View v=text(root(),value); assertNotNull(value,v); v.performClick(); }); idle(); }
-    private void back() { getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); idle(); }
+    private void back() { TestWindowRoots.pressBack(getInstrumentation()); idle(); }
     private void await(BooleanSupplier predicate) {
         long deadline=SystemClock.uptimeMillis()+20000; boolean[] done={false};
         while(SystemClock.uptimeMillis()<deadline) { main(() -> done[0]=predicate.getAsBoolean()); if(done[0])return; SystemClock.sleep(50); }
@@ -280,8 +279,15 @@ public final class FirstRunUiTest extends InstrumentationTestCase {
         assertTrue(share.getStringExtra(Intent.EXTRA_TEXT).contains(MainActivityAbout.STORE_URL));
         assertFalse(share.getStringExtra(Intent.EXTRA_TEXT).contains("Частные данные"));
         main(() -> invoke(field(activity,"aboutModule"),"open",new Class<?>[]{})); idle();
-        screenshot("about-app-actions"); click("Поделиться приложением");
+        screenshot("about-app-actions"); main(() -> root().findViewWithTag("about.share").performClick()); idle();
         SystemClock.sleep(600); screenshot("app-share-system"); back();
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            // ActivityMonitor.onStartActivity(Intent) was added in API 26.
+            // Exercise the button here; API 36 also asserts the dispatched URI.
+            main(() -> root().findViewWithTag("about.rate").performClick());
+            idle();
+            return;
+        }
         Intent[] web={null};
         Instrumentation.ActivityMonitor monitor=new Instrumentation.ActivityMonitor() {
             @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
@@ -290,7 +296,7 @@ public final class FirstRunUiTest extends InstrumentationTestCase {
             }
         };
         getInstrumentation().addMonitor(monitor);
-        click("Оценить в RuStore");
+        main(() -> root().findViewWithTag("about.rate").performClick()); idle();
         assertNotNull("Missing RuStore must fall back to a web intent",web[0]);
         assertEquals(MainActivityAbout.STORE_URL,web[0].getDataString());
         screenshot("rate-web-fallback");

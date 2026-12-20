@@ -75,7 +75,7 @@ final class FamilyRowAlignment {
                 float toParent = FamilyAnchorProjection.average(family.parents, current)
                     - (current.positionOf(child).x + WIDTH / 2);
                 if (toParent * error >= 0f) continue;
-                Set<String> branch = descendantHouseholds(graph, child);
+                Set<String> branch = descendantHouseholds(graph, Collections.singleton(child));
                 if (!Collections.disjoint(branch, family.parents)) continue;
                 float desired = Math.copySign(Math.min(Math.abs(error), Math.abs(toParent)), toParent);
                 for (String partner : graph.partnerHousehold(Collections.singleton(child))) {
@@ -96,10 +96,122 @@ final class FamilyRowAlignment {
         return current;
     }
 
-    private static Set<String> descendantHouseholds(FamilyLayoutGraph graph, String child) {
+    static void alignIndependentOrigins(TreeState state, FamilyLayoutGraph graph) {
+        LayoutSnapshot initial = LayoutSnapshot.capture(state), current = initial;
+        LayoutConstraints constraints = new LayoutConstraints();
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            if (family.parents.size() != 2 || family.children.size() != 1
+                || leaf(graph, family.children.iterator().next())) continue;
+            float error = alignmentError(family, family.children, current);
+            if (Math.abs(error) <= GAP) continue;
+            current = reorderIndependentCouple(state, graph, constraints, current, family, family.children, error);
+        }
+        if (initial != current) current.applyTo(state);
+    }
+
+    // An independent couple can be stranded beyond several households whose
+    // children are on the opposite side. Rotate equal slots in child order,
+    // retaining every row gap and recentering affected ancestors together.
+    private static LayoutSnapshot reorderIndependentCouple(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot before, FamilyLayoutGraph.ParentFamily family,
+        Collection<String> anchor, float error) {
+        for (String id : family.parents) {
+            if (graph.parentsByChild.containsKey(id) || graph.hasIndependentSibling(id)
+                || !family.children.equals(graph.childrenByParent.get(id))) return before;
+        }
+        float y = before.positionOf(family.parents.get(0)).y;
+        List<Household> units = row(state, graph, before, y);
+        Household moving = units.stream().filter(u -> u.ids.containsAll(family.parents)).findFirst().orElse(null);
+        if (moving == null || moving.fixed || moving.ids.size() != 2) return before;
+        float reach = error + Math.copySign(moving.right - moving.left + GAP, error);
+        List<Household> ordered = inChildOrder(graph, before, units, moving, reach, anchor);
+        if (ordered == units) return before;
+        Map<String, Float> positions = new LinkedHashMap<>();
+        for (int i = 0; i < units.size(); i++) {
+            Household slot = units.get(i), unit = ordered.get(i);
+            if (slot == unit) continue;
+            if (slot.right - slot.left != unit.right - unit.left) return before;
+            shift(unit, slot.left - unit.left, before, positions);
+        }
+        LayoutSnapshot rotated = before.withHorizontalPositions(positions);
+        float remaining = alignmentError(family, anchor, rotated);
+        if (Math.abs(remaining) >= Math.abs(error)) {
+            List<Household> rotatedRow = row(state, graph, rotated, y);
+            Household couple = rotatedRow.get(ordered.indexOf(moving));
+            float step = TreeLayoutEngine.snap((couple.right - couple.left) / 2);
+            rotated = makeRoom(rotated, rotatedRow, couple, Math.copySign(step, remaining), null, false);
+            if (rotated == null) return before;
+        }
+        LayoutSnapshot next = carrySettledParents(state, graph, before, rotated, y);
+        if (!accept(graph, constraints, before, next)
+            || !TerminalSiblingBands.keepsOriginOrder(graph, before, next, true)
+            || Math.abs(alignmentError(family, anchor, next)) >= Math.abs(error)
+            || cost(graph, next) >= cost(graph, before) - GRID) return before;
+        next = restoreSiblingRuns(state, graph, constraints, before, next, y);
+        return alignChildColumn(state, graph, constraints, next, positions.keySet());
+    }
+
+    // Recentering ancestors can leave a run of free siblings behind. Restore
+    // their previous spacing only when the continuing child moved away.
+    private static LayoutSnapshot restoreSiblingRuns(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot before, LayoutSnapshot current, float rotatedRow) {
+        for (FamilyLayoutGraph.ParentFamily origin : graph.parentFamilies) {
+            if (origin.children.size() < 2 || before.positionOf(origin.children.iterator().next()).y >= rotatedRow) continue;
+            Set<String> free = new LinkedHashSet<>(origin.children);
+            free.removeIf(id -> !leaf(graph, id));
+            if (free.size() != origin.children.size() - 1) continue;
+            String child = origin.children.stream().filter(id -> !free.contains(id)).findFirst().get();
+            float dx = current.positionOf(child).x - before.positionOf(child).x;
+            if (dx == 0 || free.stream().anyMatch(id -> graph.hasIndependentSibling(id)
+                || state.people.get(id).pinned || id.equals(state.rootId))) continue;
+            float y = before.positionOf(child).y;
+            LayoutSnapshot settled = current;
+            if (free.stream().anyMatch(id -> before.positionOf(id).y != y
+                || before.positionOf(id).x != settled.positionOf(id).x)) continue;
+            float gap = dx > 0 ? before.positionOf(child).x - right(free, before)
+                : left(free, before) - before.positionOf(child).x - WIDTH;
+            if (gap != GAP || right(free, before) - left(free, before) != free.size() * (WIDTH + GRID) - GRID
+                || FamilyBandRepair.intrusions(graph, current, origin.children) != 0) continue;
+            LayoutSnapshot candidate = carrySettledParents(state, graph, current, current.shifted(free, dx, 0), y);
+            if (accept(graph, constraints, current, candidate)
+                && TerminalSiblingBands.keepsOriginOrder(graph, current, candidate)
+                && FamilyCohesion.preserved(graph, current, candidate)) current = candidate;
+        }
+        return current;
+    }
+
+    // Prefer a straight drop to a child just one cell off the parent axis.
+    // Translate the related households together so their lower rows stay aligned.
+    private static LayoutSnapshot alignChildColumn(TreeState state, FamilyLayoutGraph graph,
+        LayoutConstraints constraints, LayoutSnapshot current, Set<String> rotated) {
+        Set<String> children = new LinkedHashSet<>();
+        for (String id : rotated) children.addAll(graph.childrenByParent.getOrDefault(id, Collections.emptySet()));
+        for (String id : graph.partnerHousehold(children)) {
+            FamilyLayoutGraph.ParentFamily origin = graph.parentFamilyOf(id);
+            if (origin == null || origin.children.size() < 2) continue;
+            float axis = FamilyAnchorProjection.average(origin.parents, current) - WIDTH / 2;
+            for (String sibling : origin.children) {
+                float dx = axis - current.positionOf(sibling).x;
+                if (Math.abs(dx) != GRID || dx * alignmentError(origin, origin.children, current) >= 0) continue;
+                Set<String> seeds = new LinkedHashSet<>(children);
+                seeds.addAll(origin.children);
+                Set<String> branch = descendantHouseholds(graph, seeds);
+                if (branch.stream().anyMatch(key -> state.people.get(key).pinned)
+                    || !Collections.disjoint(branch, origin.parents)) continue;
+                LayoutSnapshot candidate = current.shifted(branch, dx, 0);
+                if (accept(graph, constraints, current, candidate)
+                    && TerminalSiblingBands.keepsOriginOrder(graph, current, candidate)
+                    && cost(graph, candidate) < cost(graph, current)
+                    && FamilyCohesion.preserved(graph, current, candidate)) return candidate;
+            }
+        }
+        return current;
+    }
+
+    private static Set<String> descendantHouseholds(FamilyLayoutGraph graph, Collection<String> children) {
         Set<String> ids = new LinkedHashSet<>();
         ArrayDeque<String> queue = new ArrayDeque<>();
-        queue.add(child);
+        queue.addAll(children);
         while (!queue.isEmpty()) {
             String id = queue.removeFirst();
             if (!ids.add(id)) continue;
@@ -222,6 +334,9 @@ final class FamilyRowAlignment {
         double bestCost = cost(graph, before);
         for (float shift : new float[]{desired, TreeLayoutEngine.snap(desired / 2f)}) {
             LayoutSnapshot candidate = makeRoom(before, row, moving, shift, null, false);
+            if (candidate != null && !preservesSettledFamilies(graph, before, candidate)) {
+                candidate = carryCenteredLeaves(state, graph, before, candidate, rowY);
+            }
             if (accept(graph, constraints, before, candidate) && cost(graph, candidate) < bestCost - GRID) {
                 best = candidate;
                 bestCost = cost(graph, candidate);
@@ -279,6 +394,37 @@ final class FamilyRowAlignment {
             }
         }
         return best;
+    }
+
+    // A row push may displace a neighbouring couple whose children were already
+    // centered. Let their intact leaf group follow, without crossing another card.
+    private static LayoutSnapshot carryCenteredLeaves(TreeState state, FamilyLayoutGraph graph,
+        LayoutSnapshot before, LayoutSnapshot after, float rowY) {
+        Map<String, Float> positions = new LinkedHashMap<>();
+        for (FamilyLayoutGraph.ParentFamily family : graph.parentFamilies) {
+            String first = family.parents.get(0);
+            if (before.positionOf(first).y != rowY
+                || Math.abs(alignmentError(family, family.children, before)) > GRID / 2) continue;
+            float dx = after.positionOf(first).x - before.positionOf(first).x;
+            if (dx == 0 || family.parents.stream().anyMatch(id ->
+                after.positionOf(id).x - before.positionOf(id).x != dx)) continue;
+            for (String id : family.children) {
+                if (!leaf(graph, id)
+                    || state.people.get(id).pinned || id.equals(state.rootId)) return null;
+                positions.put(id, before.positionOf(id).x + dx);
+            }
+        }
+        if (positions.isEmpty()) return null;
+        for (var entry : positions.entrySet()) {
+            LayoutSnapshot.Position child = before.positionOf(entry.getKey());
+            for (var other : before.positions.entrySet()) {
+                if (other.getValue().y != child.y || other.getKey().equals(entry.getKey())) continue;
+                float x = other.getValue().x;
+                float next = positions.getOrDefault(other.getKey(), x);
+                if ((child.x < x) != (entry.getValue() < next)) return null;
+            }
+        }
+        return after.withHorizontalPositions(positions);
     }
 
     private static LayoutSnapshot carrySettledParents(

@@ -26,6 +26,7 @@ final class OnlineSecrets {
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
 
     private final SharedPreferences preferences;
+    private final java.util.Set<String> temporarilyUnavailable = new java.util.HashSet<>();
 
     OnlineSecrets(Context context) {
         preferences = context.getApplicationContext()
@@ -40,7 +41,7 @@ final class OnlineSecrets {
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, key());
+            cipher.init(Cipher.ENCRYPT_MODE, key(true));
             byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
             String encoded = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
                 + "."
@@ -48,6 +49,7 @@ final class OnlineSecrets {
             if (!preferences.edit().putString(name, encoded).commit()) {
                 throw new IllegalStateException("Не удалось сохранить защищённые данные");
             }
+            temporarilyUnavailable.remove(name);
         } catch (Exception error) {
             DiagnosticsLogger.handled(null, "online.secret.write", error);
             throw new IllegalStateException("Не удалось защитить данные входа", error);
@@ -63,23 +65,39 @@ final class OnlineSecrets {
             byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
             byte[] encrypted = Base64.decode(parts[1], Base64.NO_WRAP);
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
-            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+            SecretKey existing = key(false);
+            if (existing == null) {
+                temporarilyUnavailable.add(name);
+                return "";
+            }
+            cipher.init(Cipher.DECRYPT_MODE, existing, new GCMParameterSpec(128, iv));
+            String value = new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+            temporarilyUnavailable.remove(name);
+            return value;
         } catch (Exception error) {
-            preferences.edit().remove(name).commit();
+            // A temporarily unavailable Keystore must not erase the ciphertext.
+            if (error instanceof javax.crypto.AEADBadTagException
+                || error instanceof android.security.keystore.KeyPermanentlyInvalidatedException) {
+                preferences.edit().remove(name).commit();
+                temporarilyUnavailable.remove(name);
+            } else temporarilyUnavailable.add(name);
             return "";
         }
     }
 
     synchronized void remove(String name) {
         preferences.edit().remove(name).commit();
+        temporarilyUnavailable.remove(name);
     }
 
-    private SecretKey key() throws Exception {
+    synchronized boolean temporarilyUnavailable(String name) { return temporarilyUnavailable.contains(name); }
+
+    private SecretKey key(boolean create) throws Exception {
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
         java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
         if (existing instanceof SecretKey) return (SecretKey) existing;
+        if (!create) return null;
 
         KeyGenerator generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,

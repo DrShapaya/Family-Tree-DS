@@ -31,6 +31,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 final class TreeStore {
     private static final Object CURRENT_FILE_LOCK = new Object();
+    private static final Object VERSION_FILE_LOCK = new Object();
+    private static volatile java.util.concurrent.CountDownLatch replacementBarrier;
     private static final int PHOTO_DATA_LIMIT = 60_000_000;
     private static final long MAX_INTERNAL_TREE_BYTES = 256L * 1024L * 1024L;
     private static final int VERSION_LIMIT = 10;
@@ -49,63 +51,177 @@ final class TreeStore {
     private final AtomicReference<PendingVersion> pendingVersion = new AtomicReference<>();
     private final AtomicBoolean versionWriterRunning = new AtomicBoolean(false);
     private String recoveryNotice = "";
+    private volatile boolean recoveryRequired;
+    private volatile String documentId = java.util.UUID.randomUUID().toString();
+    private long localRevision;
+    private boolean legacyCurrent;
 
     TreeStore(Context context) {
+        this(context, new TreeMediaStore(context));
+    }
+
+    private TreeStore(Context context, TreeMediaStore mediaStore) {
         appContext = context.getApplicationContext();
         file = new File(context.getFilesDir(), CURRENT_FILE);
         atomicFile = new AtomicFile(file);
         versionsDirectory = new File(context.getFilesDir(), VERSIONS_DIRECTORY);
-        mediaStore = new TreeMediaStore(context);
+        this.mediaStore = mediaStore;
+    }
+
+    static final class ImportStage implements AutoCloseable {
+        final TreeStore store;
+        private final File directory;
+        ImportStage(TreeStore destination) throws Exception {
+            directory = destination.mediaStore.createStagingFile("prepared-import", "");
+            if (!directory.mkdir()) throw new java.io.IOException("Не удалось создать временную папку импорта");
+            store = new TreeStore(destination.appContext, new TreeMediaStore(directory));
+        }
+
+        void promote(TreeStore destination, TreeState state) throws Exception {
+            destination.mediaStore.promoteFrom(store.mediaStore, TreePackageIO.referencedMedia(state));
+        }
+
+        @Override public void close() { delete(directory); }
+        private static void delete(File file) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) delete(child);
+            file.delete();
+        }
     }
 
     TreeMediaStore mediaStore() {
         return mediaStore;
     }
 
+    boolean recoveryRequired() { return recoveryRequired; }
+    String documentId() { return documentId; }
+
     TreeState load() {
+        java.util.concurrent.CountDownLatch barrier = replacementBarrier;
+        if (barrier != null) {
+            try { barrier.await(); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        }
         synchronized (CURRENT_FILE_LOCK) { return loadLocked(); }
+    }
+
+    static synchronized boolean beginReplacement() {
+        if (replacementBarrier != null) return false;
+        replacementBarrier = new java.util.concurrent.CountDownLatch(1);
+        return true;
+    }
+
+    static synchronized void endReplacement() {
+        if (replacementBarrier != null) replacementBarrier.countDown();
+        replacementBarrier = null;
     }
 
     private TreeState loadLocked() {
         boolean interruptedWrite = backupFileFor(file).exists();
-        if (file.exists() || interruptedWrite) {
+        boolean hadCurrent = file.exists() || interruptedWrite || new File(file.getPath() + ".new").exists();
+        if (hadCurrent) {
             try {
-                TreeState loaded = parse(readAtomicFile(atomicFile));
+                String raw = readAtomicFile(atomicFile);
+                TreeState loaded = parse(raw);
                 loaded.restoreLegacyStarter();
+                JSONObject metadata = new JSONObject(raw).optJSONObject("localDocument");
+                legacyCurrent = !adoptLocalMetadata(metadata);
+                if (legacyCurrent) {
+                    try {
+                        preserveCurrentOriginal();
+                        writeCurrent(localJson(loaded, 1));
+                        localRevision = 1;
+                        legacyCurrent = false;
+                    } catch (Exception migrationError) {
+                        recoveryRequired = true;
+                        recoveryNotice = "Дерево прочитано. Не удалось завершить подготовку файла. Доступен просмотр.";
+                    }
+                }
                 if (interruptedWrite) {
                     recoveryNotice = "Незавершённое сохранение восстановлено автоматически.";
                 }
                 return loaded;
+            } catch (UnsupportedVersion error) {
+                recoveryRequired = true;
+                recoveryNotice = error.getMessage();
+                return new TreeState();
             } catch (Exception error) {
                 DiagnosticsLogger.handled(appContext, "load.current", error);
                 // A corrupt current file must never be treated as a valid empty tree.
             }
         }
 
-        for (StoredVersion version : listVersions()) {
+        List<StoredVersion> versions = listVersions();
+        for (StoredVersion version : versions) {
             try {
                 TreeState recovered = loadVersion(version);
                 recovered.restoreLegacyStarter();
+                JSONObject metadata = new JSONObject(readFile(version.file)).optJSONObject("localDocument");
+                adoptLocalMetadata(metadata);
                 recoveryNotice = "Текущий файл был повреждён. Загружена последняя сохранённая версия.";
-                writeCurrent(toJson(recovered).toString(2).getBytes(StandardCharsets.UTF_8));
+                try {
+                    if (hadCurrent) preserveCurrentOriginal();
+                    writeCurrent(localJson(recovered, localRevision + 1));
+                    localRevision++;
+                } catch (Exception writeFailure) {
+                    recoveryRequired = true;
+                    recoveryNotice = "Версия прочитана. Запись недоступна, дерево открыто для просмотра.";
+                }
                 return recovered;
+            } catch (UnsupportedVersion error) {
+                recoveryRequired = true;
+                recoveryNotice = error.getMessage();
+                return new TreeState();
             } catch (Exception error) {
                 DiagnosticsLogger.handled(appContext, "load.version", error);
                 // Try the next older valid version.
             }
         }
+        if (hadCurrent || !versions.isEmpty()) {
+            recoveryRequired = true;
+            recoveryNotice = "Не удалось прочитать дерево. Требуется восстановление. Исходные файлы сохранены.";
+        }
         return new TreeState();
+    }
+
+    private boolean adoptLocalMetadata(JSONObject metadata) {
+        if (metadata == null) return false;
+        try {
+            long revision = metadata.optLong("revision", -1);
+            if (revision < 0 || revision == Long.MAX_VALUE) return false;
+            documentId = java.util.UUID.fromString(metadata.optString("id")).toString();
+            localRevision = revision;
+            return true;
+        } catch (IllegalArgumentException error) { return false; }
     }
 
     boolean save(TreeState state) {
         synchronized (CURRENT_FILE_LOCK) { return saveLocked(state); }
     }
 
+    boolean saveReplacement(TreeState state, boolean newDocument) {
+        synchronized (CURRENT_FILE_LOCK) {
+            if (!newDocument) return saveLocked(state);
+            String previousId = documentId;
+            long previousRevision = localRevision;
+            documentId = java.util.UUID.randomUUID().toString();
+            localRevision = 0;
+            if (saveLocked(state)) return true;
+            documentId = previousId;
+            localRevision = previousRevision;
+            return false;
+        }
+    }
+
     private boolean saveLocked(TreeState state) {
+        if (recoveryRequired) return false;
         byte[] data;
         try {
-            data = toJson(state).toString().getBytes(StandardCharsets.UTF_8);
+            if (legacyCurrent) preserveCurrentOriginal();
+            data = localJson(state, localRevision + 1);
             writeCurrent(data);
+            localRevision++;
+            legacyCurrent = false;
         } catch (Exception error) {
             DiagnosticsLogger.handled(appContext, "save.current", error);
             return false;
@@ -116,6 +232,91 @@ final class TreeStore {
             state.links.size(),
             latestActionLabel(state)));
         return true;
+    }
+
+    private byte[] localJson(TreeState state, long revision) throws Exception {
+        JSONObject root = toJson(state);
+        root.put("localDocument", new JSONObject().put("id", documentId).put("revision", revision));
+        return root.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void preserveCurrentOriginal() throws Exception {
+        if (!file.isFile()) return;
+        if (!versionsDirectory.exists() && !versionsDirectory.mkdirs()) throw new java.io.IOException("Не удалось создать каталог версий");
+        File original = new File(versionsDirectory, "original-before-migration-" + documentId + ".json");
+        if (!original.exists()) {
+            copyOriginal(file, original);
+        }
+    }
+
+    private static void copyOriginal(File source, File destination) throws Exception {
+        AtomicFile target = new AtomicFile(destination);
+        FileOutputStream output = null;
+        try (FileInputStream input = new FileInputStream(source)) {
+            output = target.startWrite();
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = input.read(buffer)) != -1) output.write(buffer, 0, n);
+            output.getFD().sync();
+            target.finishWrite(output);
+        } catch (Exception error) {
+            if (output != null) target.failWrite(output);
+            throw error;
+        }
+    }
+
+    File originalForExport() {
+        if (file.isFile()) return file;
+        File backup = backupFileFor(file);
+        if (backup.isFile()) return backup;
+        File unfinished = new File(file.getPath() + ".new");
+        return unfinished.isFile() ? unfinished : null;
+    }
+
+    boolean recoverWith(TreeState replacement) {
+        synchronized (CURRENT_FILE_LOCK) {
+            if (!recoveryRequired) return false;
+            try {
+                if (!versionsDirectory.isDirectory() && !versionsDirectory.mkdirs()) return false;
+                String prefix = "recovery-original-" + java.util.UUID.randomUUID() + "-";
+                for (String suffix : new String[] {"", ".bak", ".new"}) {
+                    File source = new File(file.getPath() + suffix);
+                    if (source.isFile()) copyOriginal(source, new File(versionsDirectory, prefix + source.getName()));
+                }
+                writeCurrent(localJson(replacement, localRevision + 1));
+                localRevision++;
+                recoveryRequired = false;
+                return true;
+            } catch (Exception error) {
+                DiagnosticsLogger.handled(appContext, "recovery.write", error);
+                return false;
+            }
+        }
+    }
+
+    boolean protectVersion(TreeState state) {
+        synchronized (CURRENT_FILE_LOCK) {
+            if (recoveryRequired) return false;
+            try {
+                for (String id : TreePackageIO.referencedMedia(state)) if (!mediaStore.validContent(id)) return false;
+                byte[] data = localJson(state, localRevision);
+                writeVersion(new PendingVersion(data, state.people.size(), state.links.size(),
+                    "Перед заменой дерева"), true);
+                return true;
+            } catch (Exception error) {
+                DiagnosticsLogger.handled(appContext, "save.protected", error);
+                return false;
+            }
+        }
+    }
+
+    boolean protectCurrentVersion() {
+        synchronized (CURRENT_FILE_LOCK) {
+            if (recoveryRequired) return false;
+            if (!file.isFile()) return true;
+            try { return protectVersion(parse(readAtomicFile(atomicFile))); }
+            catch (Exception error) { return false; }
+        }
     }
 
     String consumeRecoveryNotice() {
@@ -163,10 +364,16 @@ final class TreeStore {
 
     private void writeCurrent(byte[] data) throws Exception {
         writeAtomic(atomicFile, data);
+        if (!java.util.Arrays.equals(data, atomicFile.readFully()))
+            throw new java.io.IOException("Не удалось подтвердить запись дерева");
     }
 
     private void enqueueVersion(PendingVersion version) {
         pendingVersion.set(version);
+        startVersionWriter();
+    }
+
+    private void startVersionWriter() {
         if (!versionWriterRunning.compareAndSet(false, true)) return;
         versionExecutor.execute(() -> {
             try {
@@ -182,22 +389,33 @@ final class TreeStore {
                 }
             } finally {
                 versionWriterRunning.set(false);
-                if (pendingVersion.get() != null) enqueueVersion(pendingVersion.get());
+                if (pendingVersion.get() != null) startVersionWriter();
             }
         });
     }
 
     private void writeVersion(PendingVersion version) throws Exception {
+        writeVersion(version, false);
+    }
+
+    private void writeVersion(PendingVersion version, boolean pinned) throws Exception {
+        synchronized (VERSION_FILE_LOCK) { writeVersionLocked(version, pinned); }
+    }
+
+    private void writeVersionLocked(PendingVersion version, boolean pinned) throws Exception {
         if (!versionsDirectory.exists() && !versionsDirectory.mkdirs()) {
             throw new IllegalStateException("Не удалось создать каталог версий");
         }
         long now = System.currentTimeMillis();
-        File versionFile = new File(versionsDirectory, "version-" + now + ".ftree");
+        String prefix = pinned ? "version-protected-" : "version-";
+        File versionFile = new File(versionsDirectory, prefix + now + ".ftree");
         int suffix = 2;
         while (versionFile.exists()) {
-            versionFile = new File(versionsDirectory, "version-" + now + "-" + suffix++ + ".ftree");
+            versionFile = new File(versionsDirectory, prefix + now + "-" + suffix++ + ".ftree");
         }
         writeAtomic(new AtomicFile(versionFile), version.data);
+        if (pinned && !java.util.Arrays.equals(version.data, new AtomicFile(versionFile).readFully()))
+            throw new java.io.IOException("Не удалось подтвердить запись резервной версии");
         versionFile.setLastModified(now);
         JSONObject metadata = new JSONObject()
             .put("savedAt", now)
@@ -212,9 +430,13 @@ final class TreeStore {
 
     private void pruneVersions() {
         File[] versions = versionFiles();
-        for (int i = VERSION_LIMIT; i < versions.length; i++) {
-            deleteAtomicFiles(versions[i]);
-            deleteAtomicFiles(metadataFileFor(versions[i]));
+        if (recoveryRequired) return;
+        int ordinary = 0;
+        for (File version : versions) {
+            if (version.getName().startsWith("version-protected-")) continue;
+            if (++ordinary <= VERSION_LIMIT) continue;
+            deleteAtomicFiles(version);
+            deleteAtomicFiles(metadataFileFor(version));
         }
     }
 
@@ -234,6 +456,7 @@ final class TreeStore {
         try {
             output = destination.startWrite();
             output.write(data);
+            output.getFD().sync();
             destination.finishWrite(output);
         } catch (Exception error) {
             if (output != null) destination.failWrite(output);
@@ -304,6 +527,7 @@ final class TreeStore {
         boolean viewPackage = "view".equals(document.optString("mode", ""));
         JSONObject root = document.optJSONObject("state");
         if (root == null) root = document;
+        requireSupportedVersion(root);
 
         TreeState state = new TreeState();
         JSONObject people = root.optJSONObject("people");
@@ -365,6 +589,15 @@ final class TreeStore {
         migrateInlineMedia(state);
         refreshColors(state);
         return state;
+    }
+
+    static final class UnsupportedVersion extends java.io.IOException {
+        UnsupportedVersion() { super("Версия дерева не поддерживается. Откройте файл в более новой версии приложения."); }
+    }
+
+    static void requireSupportedVersion(JSONObject root) throws UnsupportedVersion {
+        if (root == null || root.optInt("version", 1) > 2
+            || root.optInt("minReaderVersion", 0) > BuildConfig.VERSION_CODE) throw new UnsupportedVersion();
     }
 
     JSONObject toJson(TreeState state) throws Exception {

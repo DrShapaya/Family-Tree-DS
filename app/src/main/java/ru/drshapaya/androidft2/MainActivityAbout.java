@@ -7,9 +7,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
@@ -24,6 +26,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -44,7 +47,7 @@ import java.util.function.Consumer;
 final class MainActivityAbout {
     static final String STORE_URL = "https://www.rustore.ru/catalog/app/ru.drshapaya.familytree";
     private static final String SUPPORT_URL =
-        "https://www.donationalerts.com/r/drshapaya";
+        "https://dalink.to/drshapaya";
     private static final String SUPPORTERS_URL =
         "https://raw.githubusercontent.com/DrShapaya/Family-Tree-DS/main/AndroidFT%202.0/app/src/main/assets/supporters.json";
     private static final String SUPPORTERS_CACHE = "supporters_cache";
@@ -100,6 +103,10 @@ final class MainActivityAbout {
         shell.addView(ui.editorDialogHeader(dialog, R.drawable.ic_menu_info, "О нас", ""));
 
         ScrollView scroll = new ScrollView(activity);
+        scroll.setTag("about.scroll");
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         LinearLayout body = new LinearLayout(activity);
@@ -115,7 +122,7 @@ final class MainActivityAbout {
         appIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         appIcon.setBackground(ui.panelBg(Color.WHITE, ui.dp(14), Color.argb(60, 24, 169, 153)));
         appIcon.setClipToOutline(true);
-        appIcon.setElevation(ui.dp(5));
+        appIcon.setElevation(ui.dp(3));
         final int[] developerTaps = {0};
         final long[] lastDeveloperTap = {0L};
         appIcon.setOnClickListener(v -> {
@@ -128,28 +135,25 @@ final class MainActivityAbout {
             dialog.dismiss();
             developerMenu.run();
         });
-        identity.addView(appIcon, new LinearLayout.LayoutParams(ui.dp(76), ui.dp(76)));
+        identity.addView(appIcon, new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60)));
 
         LinearLayout identityText = new LinearLayout(activity);
         identityText.setGravity(Gravity.CENTER_VERTICAL);
         identityText.setOrientation(LinearLayout.VERTICAL);
-        identityText.setPadding(ui.dp(10), 0, ui.dp(5), 0);
-        TextView appName = aboutText("Family Tree DS", 20, Color.rgb(28, 34, 38), true, Gravity.LEFT);
+        identityText.setPaddingRelative(ui.dp(12), 0, ui.dp(4), 0);
+        TextView appName = aboutText("Family Tree DS", 20, Color.rgb(28, 34, 38), true, Gravity.START);
         identityText.addView(appName, new LinearLayout.LayoutParams(-1, -2));
-        TextView createdBy = aboutText("Приложение создано TeamDS", 10, Color.rgb(83, 94, 103), false, Gravity.LEFT);
+        TextView createdBy = aboutText("Приложение создано TeamDS", 11, Color.rgb(83, 94, 103), false, Gravity.START);
+        createdBy.setPadding(0, ui.dp(2), 0, 0);
         identityText.addView(createdBy, new LinearLayout.LayoutParams(-1, -2));
-        TextView version = aboutText(
-            "Версия " + BuildConfig.VERSION_NAME,
-            10,
-            Color.rgb(8, 122, 115),
-            true,
-            Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        version.setSingleLine(true);
-        identityText.addView(version, new LinearLayout.LayoutParams(-1, -2));
         identity.addView(identityText, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(-1, -2);
-        identityParams.setMargins(0, 0, 0, ui.dp(6));
+        identityParams.setMargins(ui.dp(3), 0, ui.dp(3), ui.dp(10));
         body.addView(identity, identityParams);
+
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(-1, -2);
+        updateParams.bottomMargin = ui.dp(10);
+        body.addView(versionAndUpdate(), updateParams);
 
         Button supportDeveloper = ui.actionButton("Поддержать разработчика", v ->
             openExternalUrl(SUPPORT_URL));
@@ -164,20 +168,7 @@ final class MainActivityAbout {
         supportParams.setMargins(0, 0, 0, ui.dp(8));
         body.addView(supportDeveloper, supportParams);
 
-        LinearLayout socials = new LinearLayout(activity);
-        socials.setGravity(Gravity.CENTER);
-        socials.addView(socialButton(R.drawable.ic_social_telegram, "Telegram-канал", "https://t.me/FamilyTreeDS"), socialParams(0));
-        socials.addView(socialButton(R.drawable.ic_social_chat, "Telegram-чат", "https://t.me/ChatFamilyTree"), socialParams(ui.dp(8)));
-        socials.addView(socialButton(R.drawable.ic_social_github, "GitHub", "https://github.com/DrShapaya/Family-Tree-DS"), socialParams(ui.dp(8)));
-        socials.addView(socialButton(R.drawable.ic_rustore, "RuStore", "https://www.rustore.ru/catalog/app/ru.drshapaya.familytree"), socialParams(ui.dp(8)));
-        LinearLayout.LayoutParams socialsParams = new LinearLayout.LayoutParams(-1, ui.dp(46));
-        socialsParams.setMargins(0, 0, 0, ui.dp(6));
-        body.addView(socials, socialsParams);
-
-        body.addView(appAction("Поделиться приложением", R.drawable.ic_menu_upload,
-            v -> shareApp()), appActionParams());
-        body.addView(appAction("Оценить в RuStore", R.drawable.ic_rustore,
-            v -> rateApp()), appActionParams());
+        body.addView(aboutLinks(), new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout notesCard = aboutCard();
         String notesTitle = AppLanguage.isEnglish(activity)
@@ -226,7 +217,7 @@ final class MainActivityAbout {
         body.addView(fundraiserCard, aboutCardParams());
 
         LinearLayout donorsCard = aboutCard();
-        donorsCard.addView(aboutText("Лучшие спонсоры", 14, Color.rgb(28, 34, 38), true, Gravity.LEFT));
+        donorsCard.addView(aboutText("Спасибо за поддержку", 14, Color.rgb(28, 34, 38), true, Gravity.LEFT));
         bindSupporters(donorsCard, initialData.supporters, initialData.displayLimit);
         body.addView(donorsCard, aboutCardParams());
 
@@ -237,6 +228,108 @@ final class MainActivityAbout {
         ui.showEditorDialog(dialog, shell);
     }
 
+    private View versionAndUpdate() {
+        RuStoreUpdates updates = RuStoreUpdates.get(activity);
+        boolean stacked = UiSizing.stack(activity);
+        LinearLayout host = aboutCard();
+        host.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8));
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
+        LinearLayout version = new LinearLayout(activity);
+        version.setOrientation(LinearLayout.VERTICAL);
+        version.addView(aboutText("Версия", 11, Color.rgb(83, 94, 103), false, Gravity.START));
+        version.addView(aboutText(BuildConfig.VERSION_NAME, 13, Color.rgb(28, 34, 38), true, Gravity.START));
+        LinearLayout.LayoutParams versionParams = stacked ? new LinearLayout.LayoutParams(-1, -2)
+            : new LinearLayout.LayoutParams(0, -2, 1f);
+        versionParams.setMarginEnd(ui.dp(10));
+        row.addView(version, versionParams);
+
+        LinearLayout actionRow = new LinearLayout(activity);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
+        if (stacked) actionParams.topMargin = ui.dp(6);
+        row.addView(actionRow, actionParams);
+
+        ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleSmall);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(AppThemePalette.primary()));
+        progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18));
+        progressParams.setMarginEnd(ui.dp(6));
+        actionRow.addView(progress, progressParams);
+
+        Button action = ui.actionButton("Проверить обновления", v -> updates.activate(this::openStore));
+        action.setTag("about.update");
+        action.setTextSize(12);
+        action.setMinHeight(ui.dp(48));
+        action.setPadding(ui.dp(12), ui.dp(5), ui.dp(12), ui.dp(5));
+        action.setCompoundDrawablePadding(ui.dp(6));
+        actionRow.addView(action, new LinearLayout.LayoutParams(-2, -2));
+        host.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView status = aboutText("", 11, Color.rgb(83, 94, 103), false, Gravity.START);
+        status.setTag("about.updateStatus");
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = ui.dp(4);
+        host.addView(status, statusParams);
+
+        Consumer<RuStoreUpdates.State> render = state -> {
+            String label = switch (state) {
+                case CHECKING -> "Проверяем…";
+                case STORE -> "Открыть в RuStore";
+                case UPDATE -> "Обновить";
+                case STARTING -> "Открываем RuStore…";
+                case DOWNLOADING -> "Скачивается…";
+                case INSTALL, INSTALL_FAILED -> "Установить";
+                case INSTALLING -> "Установка…";
+                default -> "Проверить обновления";
+            };
+            boolean busy = state == RuStoreUpdates.State.CHECKING || state == RuStoreUpdates.State.STARTING
+                || state == RuStoreUpdates.State.DOWNLOADING || state == RuStoreUpdates.State.INSTALLING;
+            boolean accented = state == RuStoreUpdates.State.UPDATE || state == RuStoreUpdates.State.INSTALL
+                || state == RuStoreUpdates.State.INSTALL_FAILED;
+            int foreground = accented ? Color.WHITE : AppThemePalette.primary();
+            int iconRes = state == RuStoreUpdates.State.STORE ? R.drawable.ic_rustore
+                : accented ? R.drawable.ic_menu_download : R.drawable.ic_menu_search;
+            Drawable icon = busy ? null : activity.getDrawable(iconRes).mutate();
+            if (icon != null) {
+                icon.setBounds(0, 0, ui.dp(18), ui.dp(18));
+                icon.setTint(foreground);
+            }
+            action.setText(label);
+            action.setEnabled(!busy);
+            action.setTextColor(foreground);
+            action.setCompoundDrawablesRelative(icon, null, null, null);
+            action.setBackground(accented ? ui.tealGradientBg(ui.dp(12))
+                : ui.panelBg(Color.rgb(235, 248, 246), ui.dp(12), Color.argb(64, 24, 169, 153)));
+            progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+
+            String message = switch (state) {
+                case CURRENT -> AppLanguage.text(activity, "У вас последняя версия");
+                case CHECK_FAILED -> AppLanguage.text(activity, "Не удалось проверить обновления. Попробуйте ещё раз.");
+                case UPDATE_FAILED -> AppLanguage.text(activity, "Не удалось скачать обновление. Попробуйте ещё раз.");
+                case INSTALL_FAILED -> AppLanguage.text(activity, "Не удалось установить обновление. Попробуйте ещё раз.");
+                case UPDATE, STARTING, DOWNLOADING, INSTALL, INSTALLING -> updates.version().isEmpty() ? ""
+                    : String.format(AppLanguage.text(activity, "Доступна версия %1$s"), updates.version());
+                default -> "";
+            };
+            LocalizedViews.setRaw(status, message);
+            status.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        };
+        host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                updates.observe(render);
+            }
+
+            @Override public void onViewDetachedFromWindow(View view) {
+                updates.stopObserving(render);
+            }
+        });
+        return host;
+    }
+
     private void bindSupporters(
         LinearLayout card,
         List<SupporterCatalog.Entry> supporters,
@@ -245,6 +338,7 @@ final class MainActivityAbout {
         if (card.getChildCount() > 1) card.removeViews(1, card.getChildCount() - 1);
         if (supporters.isEmpty()) {
             LinearLayout empty = new LinearLayout(activity);
+            empty.setOrientation(LinearLayout.VERTICAL);
             empty.setGravity(Gravity.CENTER_VERTICAL);
             TextView nobody = aboutText(
                 "Пока здесь никого нет",
@@ -252,18 +346,21 @@ final class MainActivityAbout {
                 Color.rgb(83, 94, 103),
                 false,
                 Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            empty.addView(nobody, new LinearLayout.LayoutParams(0, ui.dp(40), 1));
-            Button first = ui.actionButton("Стать первым", v -> openExternalUrl(SUPPORT_URL));
+            empty.addView(nobody, new LinearLayout.LayoutParams(-1, -2));
+            Button first = ui.actionButton("Стать первым в топе", v -> openExternalUrl(SUPPORT_URL));
+            first.setTag("about.topAction");
+            first.setMinHeight(ui.dp(42));
+            first.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
             first.setTextSize(10);
             first.setTextColor(ACCENT_PURPLE);
             first.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_menu_heart, 0, 0, 0);
             first.setCompoundDrawablePadding(ui.dp(5));
             ui.tintDrawables(first, ACCENT_PURPLE);
             first.setBackground(ui.panelBg(Color.TRANSPARENT, ui.dp(13), Color.argb(150, 106, 74, 177)));
-            LinearLayout.LayoutParams firstParams = new LinearLayout.LayoutParams(ui.dp(124), ui.dp(40));
-            firstParams.setMargins(ui.dp(10), 0, 0, 0);
+            LinearLayout.LayoutParams firstParams = new LinearLayout.LayoutParams(-1, -2);
+            firstParams.setMargins(0, ui.dp(6), 0, 0);
             empty.addView(first, firstParams);
-            LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, ui.dp(40));
+            LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
             emptyParams.setMargins(0, ui.dp(5), 0, 0);
             card.addView(empty, emptyParams);
             return;
@@ -333,20 +430,20 @@ final class MainActivityAbout {
 
         SupporterCatalog.Entry leader = supporters.get(0);
         long recordAmount = SupporterCatalog.amountToBeat(leader);
-        String suggested = formatDonationAmount(recordAmount, leader.currency);
-        String buttonLabel = AppLanguage.isEnglish(activity)
-            ? "Support · " + suggested
-            : "Поддержать · " + suggested;
+        String buttonLabel = AppLanguage.text(activity, "Стать первым в топе");
         Button beatRecord = ui.actionButton(buttonLabel, v -> openRecordDonation(recordAmount, leader.currency));
         LocalizedViews.setRaw(beatRecord, buttonLabel);
         beatRecord.setTextSize(10);
-        beatRecord.setSingleLine(true);
+        beatRecord.setSingleLine(false);
+        beatRecord.setMinHeight(ui.dp(42));
+        beatRecord.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        beatRecord.setTag("about.topAction");
         beatRecord.setTextColor(Color.WHITE);
-        beatRecord.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_menu_heart, 0, 0, 0);
+        beatRecord.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_tree_crown_outline, 0, 0, 0);
         beatRecord.setCompoundDrawablePadding(ui.dp(7));
         ui.tintDrawables(beatRecord, Color.WHITE);
         beatRecord.setBackground(ui.tealGradientBg(ui.dp(13)));
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, ui.dp(42));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, -2);
         buttonParams.setMargins(0, ui.dp(9), 0, 0);
         card.addView(beatRecord, buttonParams);
     }
@@ -595,11 +692,11 @@ final class MainActivityAbout {
         String amountText = String.valueOf(amount);
         ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("DonationAlerts amount", amountText));
+            clipboard.setPrimaryClip(ClipData.newPlainText("DAlink amount", amountText));
             String display = formatDonationAmount(amount, currency);
             messages.accept(AppLanguage.isEnglish(activity)
-                ? display + " copied — paste it into DonationAlerts"
-                : display + " скопировано — вставьте сумму в DonationAlerts");
+                ? display + " copied — paste it into DAlink"
+                : display + " скопировано — вставьте сумму в DAlink");
         }
         openExternalUrl(SUPPORT_URL);
     }
@@ -687,21 +784,70 @@ final class MainActivityAbout {
         return params;
     }
 
-    private ImageView socialButton(int icon, String description, String url) {
+    private View aboutLinks() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setTag("about.links");
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, 0, 0, ui.dp(8));
+        int dialogWidth = Math.min(activity.getResources().getDisplayMetrics().widthPixels - ui.dp(20), ui.dp(640));
+        boolean narrow = dialogWidth - ui.dp(28) < ui.dp(301);
+        LinearLayout socials = new LinearLayout(activity);
+        socials.setTag("about.socials");
+        socials.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        View[] links = {
+            linkIcon(R.drawable.ic_social_telegram, "Telegram-канал", "about.telegram", true,
+                v -> openExternalUrl("https://t.me/FamilyTreeDS")),
+            linkIcon(R.drawable.ic_social_chat, "Telegram-чат", "about.chat", true,
+                v -> openExternalUrl("https://t.me/ChatFamilyTree")),
+            linkIcon(R.drawable.ic_social_github, "GitHub", "about.github", true,
+                v -> openExternalUrl("https://github.com/DrShapaya/Family-Tree-DS")),
+            linkIcon(R.drawable.ic_rustore, "RuStore", "about.store", true,
+                v -> openExternalUrl(STORE_URL))
+        };
+        for (int i = 0; i < links.length; i++) {
+            if (narrow) {
+                if (i % 2 == 0) socials.addView(new LinearLayout(activity));
+                ((LinearLayout) socials.getChildAt(i / 2)).addView(links[i], linkParams(i % 2 == 0 ? 0 : 4));
+            } else socials.addView(links[i], linkParams(i == 0 ? 0 : 4));
+        }
+        row.addView(socials, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        View divider = new View(activity);
+        divider.setBackgroundColor(AppThemePalette.stroke(Color.rgb(217, 224, 229)));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(ui.dp(1), ui.dp(narrow ? 64 : 28));
+        dividerParams.setMargins(ui.dp(10), 0, ui.dp(10), 0);
+        row.addView(divider, dividerParams);
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setTag("about.appActions");
+        actions.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        actions.addView(linkIcon(R.drawable.ic_menu_share, "Поделиться приложением", "about.share", false,
+            v -> shareApp()), linkParams(0));
+        actions.addView(linkIcon(R.drawable.ic_rustore, "Оценить в RuStore", "about.rate", false,
+            v -> openStore()), linkParams(narrow ? 0 : 4));
+        row.addView(actions, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    private ImageView linkIcon(int icon, String description, String tag, boolean social, View.OnClickListener action) {
         ImageView button = new ImageView(activity);
+        button.setTag(tag);
         button.setImageResource(icon);
-        button.setContentDescription(description);
-        button.setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9));
-        button.setColorFilter(AppThemePalette.text(ACCENT_PURPLE));
-        button.setBackground(ui.panelBg(Color.TRANSPARENT, ui.dp(999), Color.argb(150, 106, 74, 177)));
-        button.setElevation(0f);
-        button.setOnClickListener(v -> openExternalUrl(url));
+        String label = AppLanguage.text(activity, description);
+        button.setContentDescription(label);
+        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(label);
+        button.setFocusable(true);
+        button.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
+        button.setColorFilter(social ? AppThemePalette.text(ACCENT_PURPLE) : AppThemePalette.primary());
+        button.setBackground(ui.panelBg(social ? Color.TRANSPARENT : AppThemePalette.primarySurface(),
+            ui.dp(social ? 999 : 12), social ? Color.argb(150, 106, 74, 177) : AppThemePalette.alpha(AppThemePalette.primary(), 64)));
+        button.setOnClickListener(action);
+        PressFeedback.install(button);
         return button;
     }
 
-    private LinearLayout.LayoutParams socialParams(int leftMargin) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40));
-        params.setMargins(leftMargin, 0, 0, 0);
+    private LinearLayout.LayoutParams linkParams(int leftMarginDp) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44));
+        params.leftMargin = ui.dp(leftMarginDp);
         return params;
     }
 
@@ -711,22 +857,6 @@ final class MainActivityAbout {
         } catch (Exception ignored) {
             messages.accept("Не удалось открыть ссылку");
         }
-    }
-
-    private Button appAction(String title, int icon, View.OnClickListener action) {
-        Button button = ui.actionButton(title, action);
-        button.setTextSize(13);
-        button.setMinHeight(ui.dp(48));
-        button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
-        button.setCompoundDrawablePadding(ui.dp(8));
-        ui.tintDrawables(button, AppThemePalette.primary());
-        return button;
-    }
-
-    private LinearLayout.LayoutParams appActionParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = ui.dp(6);
-        return params;
     }
 
     static Intent appShareIntent(Context context) {
@@ -745,7 +875,7 @@ final class MainActivityAbout {
         }
     }
 
-    private void rateApp() {
+    private void openStore() {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(STORE_URL)).setPackage("ru.vk.store"));
         } catch (android.content.ActivityNotFoundException | SecurityException ignored) {

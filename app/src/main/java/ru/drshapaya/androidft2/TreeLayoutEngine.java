@@ -168,6 +168,7 @@ final class TreeLayoutEngine {
         FamilyContourCompaction.improve(state, graph);
         boolean rowsImproved = FamilyRowUnmixing.improve(state, graph);
         FamilyContourCompaction.finish(state, graph, rowsImproved);
+        FamilyRowAlignment.alignIndependentOrigins(state, graph);
         translateTreeInsideLeftBoundary(state);
         return true;
     }

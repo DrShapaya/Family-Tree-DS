@@ -16,6 +16,7 @@ final class TreeSaveCoordinator {
     interface Listener {
         void onSaveError();
         default void onSaved(TreeState snapshot) {}
+        default void onStatusChanged() {}
     }
 
     private static final long DEBOUNCE_MILLIS = 500L;
@@ -39,6 +40,7 @@ final class TreeSaveCoordinator {
     private final AtomicBoolean writing = new AtomicBoolean();
     private Runnable scheduled;
     private boolean closed = false;
+    private boolean replacing;
 
     TreeSaveCoordinator(
         TreeStore store,
@@ -61,16 +63,17 @@ final class TreeSaveCoordinator {
     }
 
     private void request(long delayMillis) {
-        if (closed) return;
+        if (closed || replacing || store.recoveryRequired()) return;
         requestedRevision++;
         if (scheduled != null) main.removeCallbacks(scheduled);
         long revision = requestedRevision;
         scheduled = () -> dispatch(revision);
         main.postDelayed(scheduled, Math.max(0L, delayMillis));
+        if (listener != null) listener.onStatusChanged();
     }
 
     void flush() {
-        if (closed || requestedRevision <= savedRevision) return;
+        if (closed || replacing || requestedRevision <= savedRevision) return;
         if (scheduled != null) main.removeCallbacks(scheduled);
         dispatch(requestedRevision);
     }
@@ -108,6 +111,7 @@ final class TreeSaveCoordinator {
                         failedRevision = next.revision;
                         if (listener != null) main.post(listener::onSaveError);
                     }
+                    if (listener != null) main.post(listener::onStatusChanged);
                 }
             } finally {
                 writing.set(false);
@@ -123,15 +127,74 @@ final class TreeSaveCoordinator {
     }
 
     void saveThen(java.util.function.Consumer<Boolean> completion) {
-        if (closed) { completion.accept(false); return; }
+        if (closed || replacing || store.recoveryRequired()) { completion.accept(false); return; }
         requestImmediate(); flush();
         long revision=requestedRevision;
         writer.execute(new Runnable() {
             @Override public void run() {
                 if (writing.get() || pending.get()!=null) { writer.execute(this); return; }
-                boolean saved=savedRevision>=revision;
-                main.post(() -> { if (!closed) completion.accept(saved); });
+                main.post(() -> { if (!closed) completion.accept(savedRevision == revision && requestedRevision == revision); });
             }
+        });
+    }
+
+    String statusText() {
+        if (store.recoveryRequired()) return "Требуется восстановление";
+        if (failedRevision == requestedRevision && savedRevision < requestedRevision)
+            return "Не удалось сохранить. Повторить";
+        return replacing || requestedRevision > savedRevision
+            ? "Сохраняем на устройстве…" : "Сохранено на устройстве";
+    }
+
+    boolean saveFailed() { return failedRevision == requestedRevision && savedRevision < requestedRevision; }
+    long revision() { return requestedRevision; }
+
+    void replaceThen(TreeState previous, TreeState replacement, boolean newDocument,
+                     java.util.function.Consumer<Boolean> completion) {
+        replaceThen(previous, replacement, newDocument, true, completion);
+    }
+
+    void acceptRemoteThen(TreeState previous, TreeState replacement, java.util.function.Consumer<Boolean> completion) {
+        replaceThen(previous, replacement, false, false, completion);
+    }
+
+    private void replaceThen(TreeState previous, TreeState replacement, boolean newDocument,
+                             boolean localReplacement, java.util.function.Consumer<Boolean> completion) {
+        if (closed || replacing || store.recoveryRequired()) { completion.accept(false); return; }
+        if (!TreeStore.beginReplacement()) { completion.accept(false); return; }
+        flush();
+        replacing = true;
+        long revision = ++requestedRevision;
+        if (listener != null) listener.onStatusChanged();
+        TreeState oldSnapshot = TreeStateCopier.copy(previous);
+        TreeState newSnapshot = TreeStateCopier.copy(replacement);
+        writer.execute(() -> {
+            boolean result = false;
+            try {
+                pending.getAndSet(null);
+                boolean previousSaved = savedRevision >= revision - 1;
+                if (!previousSaved) {
+                    previousSaved = store.save(oldSnapshot);
+                    if (previousSaved) savedRevision = revision - 1;
+                    else failedRevision = revision - 1;
+                }
+                result = previousSaved && (!localReplacement || store.protectVersion(oldSnapshot))
+                    && store.saveReplacement(newSnapshot, newDocument);
+                if (result) {
+                    savedRevision = revision;
+                    if (listener != null && localReplacement) listener.onSaved(newSnapshot);
+                }
+            } finally {
+                TreeStore.endReplacement();
+            }
+            boolean saved = result;
+            main.post(() -> {
+                replacing = false;
+                // A failed replacement leaves the previous document active.
+                if (!saved) requestedRevision = Math.max(savedRevision, revision - 1);
+                if (!closed) completion.accept(saved);
+                if (listener != null) listener.onStatusChanged();
+            });
         });
     }
 }

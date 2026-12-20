@@ -101,16 +101,34 @@ final class MainActivityHistory {
         updateHistoryButtons();
     }
 
+    void recordReplacement(TreeState previous, TreeState replacement, String label) {
+        commitPendingUndo();
+        pendingBaseline = null;
+        pendingCommand = null;
+        TreeDeltaCommand command = TreeDeltaCommand.between(previous, replacement, label);
+        if (!command.isEmpty()) {
+            activity.redoStack.clear();
+            activity.undoStack.push(command);
+            undoBytes += command.estimatedBytes();
+            trimUndo();
+        }
+        updateHistoryButtons();
+    }
+
     void recordAction(String label, String detail) {
-        if (activity.state == null || label == null || label.trim().isEmpty()) return;
+        addAction(activity.state, label, detail);
+        updateHistoryPanel();
+    }
+
+    static void addAction(TreeState state, String label, String detail) {
+        if (state == null || label == null || label.trim().isEmpty()) return;
         HistoryEntry entry = new HistoryEntry();
         entry.id = "h_" + java.util.UUID.randomUUID().toString().replace("-", "");
         entry.label = safeHistoryText(label, 120);
         entry.detail = safeHistoryText(detail, 160);
         entry.at = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
-        activity.state.history.add(0, entry);
-        while (activity.state.history.size() > 30) activity.state.history.remove(activity.state.history.size() - 1);
-        updateHistoryPanel();
+        state.history.add(0, entry);
+        while (state.history.size() > 30) state.history.remove(state.history.size() - 1);
     }
 
     void undo() {

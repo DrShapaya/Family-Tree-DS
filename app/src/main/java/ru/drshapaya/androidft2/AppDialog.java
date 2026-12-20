@@ -46,11 +46,13 @@ final class AppDialog extends Dialog {
         header.setPadding(0,0,0,ui.dp(12));
         header.addView(mark(icon),new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44)));
         TextView heading=text(title,18,true); heading.setTag("appDialog.title");
+        if(android.os.Build.VERSION.SDK_INT>=28) heading.setAccessibilityHeading(true);
         heading.setPadding(ui.dp(10),0,ui.dp(8),0);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         TextView close=ui.closeButton(v -> cancel()); close.setTag("appDialog.close");
         close.setContentDescription(AppLanguage.translate(activity,"Закрыть")); close.setFocusable(true);
-        header.addView(close,new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44))); shell.addView(header);
+        int closeSize=Math.max(ui.dp(48),Math.round(48*activity.getResources().getDisplayMetrics().density));
+        header.addView(close,new LinearLayout.LayoutParams(closeSize,closeSize)); shell.addView(header);
         body=column(); body.setPadding(0,ui.dp(4),0,ui.dp(4));
         ScrollView scroll=new ScrollView(activity); scroll.setFillViewport(false); scroll.addView(body);
         bodyView=scroll; shell.addView(bodyView,new LinearLayout.LayoutParams(-1,-2));
@@ -71,7 +73,9 @@ final class AppDialog extends Dialog {
     AppDialog content(View content) { body.addView(content); return this; }
 
     AppDialog choice(int icon,String title,String detail,Runnable action) {
-        LinearLayout row=itemRow(new Item(icon,title,detail));
+        Item item=new Item(icon,title,detail);
+        LinearLayout row=itemRow(item);
+        bindRow(row,item);
         row.setFocusable(true); row.setOnClickListener(v -> { dismiss(); action.run(); });
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2); params.setMargins(0,ui.dp(4),0,ui.dp(4));
         row.setTag("appDialog.choice."+body.getChildCount()); body.addView(row,params); return this;
@@ -156,6 +160,7 @@ final class AppDialog extends Dialog {
         TextView detail=text(item.detail,11,false); detail.setTextColor(AppThemePalette.text(Color.rgb(101,113,122)));
         detail.setPadding(0,ui.dp(3),0,0); copy.addView(detail); row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
         ImageView arrow=new ImageView(activity); arrow.setImageResource(R.drawable.ic_menu_chevron_right);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         arrow.setColorFilter(AppThemePalette.text(Color.rgb(101,113,122))); row.addView(arrow,new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
         return row;
     }
@@ -165,11 +170,13 @@ final class AppDialog extends Dialog {
         LinearLayout copy=(LinearLayout)row.getChildAt(1);
         ((TextView)copy.getChildAt(0)).setText(item.title); ((TextView)copy.getChildAt(1)).setText(item.detail);
         copy.getChildAt(1).setVisibility(item.detail.isEmpty() ? View.GONE : View.VISIBLE);
-        row.setContentDescription(item.title+". "+AppLanguage.translate(activity,item.detail));
+        CharSequence title=AppLanguage.translate(activity,item.title);
+        row.setContentDescription(item.detail.isEmpty() ? title : title+". "+AppLanguage.translate(activity,item.detail));
     }
 
     private ImageView mark(int icon) {
         ImageView mark=new ImageView(activity); mark.setImageResource(icon);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         mark.setColorFilter(icon==R.drawable.ic_menu_warning ? AppThemePalette.text(Color.rgb(180,94,40)) : AppThemePalette.primary());
         mark.setPadding(ui.dp(10),ui.dp(10),ui.dp(10),ui.dp(10));
         mark.setBackground(icon==R.drawable.ic_menu_warning ? ui.panelBg(Color.rgb(255,246,226),ui.dp(14),Color.rgb(234,211,164))

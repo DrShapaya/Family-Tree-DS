@@ -1,7 +1,6 @@
 package ru.drshapaya.androidft2;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,15 +35,31 @@ public final class OnlineTreeMergeTest {
         assertEquals(2, links.length());
     }
 
-    @Test
-    public void localDeletionWinsAConflictWithoutResurrectingItem() throws Exception {
+    @Test(expected = OnlineTreeMerge.Conflict.class)
+    public void deletionAgainstConcurrentEditBlocksPublication() throws Exception {
         JSONObject base = state(person("p1", "Анна", "", ""));
         JSONObject local = new JSONObject().put("people", new JSONObject());
         JSONObject remote = state(person("p1", "Анна", "", "Удалённая заметка"));
 
-        JSONObject merged = OnlineTreeMerge.merge(base, local, remote);
+        OnlineTreeMerge.merge(base, local, remote);
+    }
 
-        assertFalse(merged.getJSONObject("people").has("p1"));
+    @Test(expected = OnlineTreeMerge.Conflict.class)
+    public void competingScalarEditsBlockPublication() throws Exception {
+        JSONObject base = state(person("p1", "Анна", "Река", ""));
+        JSONObject local = state(person("p1", "Анна", "Гора", ""));
+        JSONObject remote = state(person("p1", "Анна", "Лес", ""));
+        OnlineTreeMerge.merge(base, local, remote);
+    }
+
+    @Test(expected = OnlineTreeMerge.Conflict.class)
+    public void independentLinksCannotIntroduceAnAncestryCycle() throws Exception {
+        JSONObject people = new JSONObject().put("a", new JSONObject()).put("b", new JSONObject());
+        JSONObject before = new JSONObject().put("people", people).put("links", new JSONArray());
+        JSONObject after = new JSONObject().put("people", people).put("links", new JSONArray()
+            .put(new JSONObject().put("type", "parent").put("from", "a").put("to", "b"))
+            .put(new JSONObject().put("type", "parent").put("from", "b").put("to", "a")));
+        OnlineTreeMerge.validateNewRelationships(before, after);
     }
 
     private static JSONObject state(JSONObject person) throws Exception {

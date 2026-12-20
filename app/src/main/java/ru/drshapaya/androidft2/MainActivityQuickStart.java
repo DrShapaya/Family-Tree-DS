@@ -29,7 +29,7 @@ final class MainActivityQuickStart {
     }
 
     void open() {
-        if (!activity.requireEditingEnabled()) return;
+        if (!activity.canReplaceLocalTree()) return;
         if (activity.state != null && !activity.state.needsTreeStart()) {
             activity.showStyledConfirmation(
                 R.drawable.ic_menu_sparkles,
@@ -517,25 +517,21 @@ final class MainActivityQuickStart {
         String maternalGrandmother,
         String story
     ) {
-        if (!activity.requireEditingEnabled()) return;
-        activity.recordUndo("Создано дерево через быстрый старт");
-        activity.state.people.clear();
-        activity.state.links.clear();
-        activity.state.guides.clear();
-        activity.state.history.clear();
-        activity.state.photoAlbums.clear();
-        activity.state.photoAlbumMedia.clear();
-        activity.state.photoAlbumFolders.clear();
-        activity.state.familyAlbumMedia.clear();
-        activity.state.personAlbumMedia.clear();
-        activity.state.familyAlbums.clear();
-        activity.state.rootId = "";
-        activity.state.selectedId = "";
-        activity.branchMode = "all";
-        activity.branchAnchorId = "";
-        activity.pendingBranchMode = "";
-        activity.resetTransientCanvasModes(false);
-        Person child = activity.state.addPerson(
+        if (!activity.canReplaceLocalTree()) return;
+        TreeState replacement = TreeStateCopier.copy(activity.state);
+        replacement.people.clear();
+        replacement.links.clear();
+        replacement.guides.clear();
+        replacement.history.clear();
+        replacement.photoAlbums.clear();
+        replacement.photoAlbumMedia.clear();
+        replacement.photoAlbumFolders.clear();
+        replacement.familyAlbumMedia.clear();
+        replacement.personAlbumMedia.clear();
+        replacement.familyAlbums.clear();
+        replacement.rootId = "";
+        replacement.selectedId = "";
+        Person child = replacement.addPerson(
             selfName.trim().isEmpty()
                 ? activity.tr("Новый человек")
                 : selfName.trim(),
@@ -554,61 +550,64 @@ final class MainActivityQuickStart {
         Person father = null;
         Person mother = null;
         if (!parentOne.trim().isEmpty()) {
-            father = activity.state.addPerson(parentOne.trim(), 3740, 2780);
+            father = replacement.addPerson(parentOne.trim(), 3740, 2780);
             setGender(father, PersonGender.MALE);
-            activity.state.addRelation("parent", father.id, child.id);
+            replacement.addRelation("parent", father.id, child.id);
         }
         if (!parentTwo.trim().isEmpty()) {
-            mother = activity.state.addPerson(parentTwo.trim(), 4260, 2780);
+            mother = replacement.addPerson(parentTwo.trim(), 4260, 2780);
             setGender(mother, PersonGender.FEMALE);
-            activity.state.addRelation("parent", mother.id, child.id);
+            replacement.addRelation("parent", mother.id, child.id);
         }
         if (father != null && mother != null) {
-            activity.state.addRelation("partner", father.id, mother.id, "right");
+            replacement.addRelation("partner", father.id, mother.id, "right");
         }
         addParents(
-            father,
+            replacement, father,
             paternalGrandfather,
             paternalGrandmother,
             3500,
             3900,
             2560);
         addParents(
-            mother,
+            replacement, mother,
             maternalGrandfather,
             maternalGrandmother,
             4100,
             4500,
             2560);
-        activity.state.rootId = child.id;
-        activity.state.selectedId = child.id;
-        TreeLayoutEngine.rebuildStepwise(activity.state);
-        activity.workspaceWidth = TreeLayoutEngine.normalizeSurfaceWidth(activity.state.workspaceWidth);
-        activity.workspaceHeight = TreeLayoutEngine.normalizeSurfaceHeight(activity.state.workspaceHeight);
-        activity.recordAction(
-            "Создано дерево через быстрый старт",
-            activity.state.people.size() + " карточек");
-        activity.saveToast("Быстрый старт создан");
-        activity.bindState();
-        activity.treeView.invalidate();
+        replacement.rootId = child.id;
+        replacement.selectedId = child.id;
+        TreeLayoutEngine.rebuildStepwise(replacement);
+        activity.replaceLocalTree(replacement, true, "Создано дерево через быстрый старт",
+            replacement.people.size() + " карточек", saved -> {
+                if (saved) {
+                    activity.branchMode = "all";
+                    activity.branchAnchorId = "";
+                    activity.pendingBranchMode = "";
+                    activity.bindState();
+                    activity.treeView.invalidate();
+                    activity.toast("Быстрый старт создан");
+                }
+            });
     }
 
-    private void addParents(Person child, String fatherName, String motherName, float fatherX, float motherX, float y) {
+    private void addParents(TreeState replacement, Person child, String fatherName, String motherName, float fatherX, float motherX, float y) {
         if (child == null) return;
         Person father = null;
         Person mother = null;
         if (!empty(fatherName)) {
-            father = activity.state.addPerson(fatherName.trim(), fatherX, y);
+            father = replacement.addPerson(fatherName.trim(), fatherX, y);
             setGender(father, PersonGender.MALE);
-            activity.state.addRelation("parent", father.id, child.id);
+            replacement.addRelation("parent", father.id, child.id);
         }
         if (!empty(motherName)) {
-            mother = activity.state.addPerson(motherName.trim(), motherX, y);
+            mother = replacement.addPerson(motherName.trim(), motherX, y);
             setGender(mother, PersonGender.FEMALE);
-            activity.state.addRelation("parent", mother.id, child.id);
+            replacement.addRelation("parent", mother.id, child.id);
         }
         if (father != null && mother != null) {
-            activity.state.addRelation("partner", father.id, mother.id, "right");
+            replacement.addRelation("partner", father.id, mother.id, "right");
         }
     }
 

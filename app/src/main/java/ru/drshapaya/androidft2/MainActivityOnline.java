@@ -278,8 +278,10 @@ final class MainActivityOnline {
     private void retrySync() {
         manager.syncNow(new OnlineTreeManager.Callback<Void>() {
             @Override public void onSuccess(Void result) {
-                AnalyticsReporter.onlineAction("online_sync_completed", activity.state);
-                activity.toast("Синхронизация завершена");
+                if ("Синхронизировано".equals(manager.status())) {
+                    AnalyticsReporter.onlineAction("online_sync_completed", activity.state);
+                    activity.toast("Синхронизация завершена");
+                } else activity.toast(manager.status());
                 renderDashboard();
             }
 
@@ -556,7 +558,7 @@ final class MainActivityOnline {
             "Будет создан новый приватный репозиторий в аккаунте @" + manager.login()
                 + ". Локальная копия и сохранённые версии останутся на телефоне.",
             "Создать",
-            () -> {
+            () -> activity.saveBeforeOnlineAction(() -> {
                 Dialog progress = progressDialog(
                     "Создание онлайн-дерева",
                     "Создаём приватный репозиторий и ключ приглашения…");
@@ -577,7 +579,7 @@ final class MainActivityOnline {
                             renderDashboard();
                         }
                     });
-            });
+            }));
     }
 
     private void openJoinDialog() {
@@ -615,7 +617,7 @@ final class MainActivityOnline {
                 "Загрузить общее дерево?",
                 "После подключения текущее дерево на экране будет заменено общей версией. Локальные сохранённые версии останутся доступными для восстановления.",
                 "Подключиться",
-                () -> {
+                () -> activity.saveBeforeOnlineAction(() -> {
                     dialog.dismiss();
                     Dialog progress = progressDialog(
                         "Подключение",
@@ -635,7 +637,7 @@ final class MainActivityOnline {
                             renderDashboard();
                         }
                     });
-                });
+                }));
         });
         shell.addView(join, new LinearLayout.LayoutParams(-1, activity.dp(48)));
         shell.addView(secondaryButton("Отмена", v -> dialog.dismiss()));
@@ -733,7 +735,7 @@ final class MainActivityOnline {
                         "Загрузить дерево из GitHub?",
                         "Текущее локальное дерево на телефоне будет заменено выбранной онлайн-копией.",
                         "Восстановить",
-                        () -> restoreOnlineTree(tree));
+                        () -> activity.saveBeforeOnlineAction(() -> restoreOnlineTree(tree)));
                 }));
         }
 
@@ -793,7 +795,7 @@ final class MainActivityOnline {
                     shell,
                     "↺",
                     "Резервные копии",
-                    backupCountTitle(backups.size()) + ". Старые и одинаковые уже очищены.");
+                    backupCountTitle(backups.size()) + ". Источник: GitHub");
                 if (backups.isEmpty()) {
                     shell.addView(infoCard(
                         "Бэкапов пока нет",
@@ -817,9 +819,13 @@ final class MainActivityOnline {
             }
 
             @Override public void onError(String message) {
-                dialog.dismiss();
-                activity.toast(message);
-                renderDashboard();
+                if (!dialog.isShowing()) return;
+                shell.removeAllViews();
+                dialogHeader(shell, "↺", "Резервные копии", "Не удалось получить список");
+                shell.addView(infoCard("Ошибка", message));
+                shell.addView(smallButton("Повторить", v -> { dialog.dismiss(); openBackups(); }));
+                shell.addView(smallButton("Закрыть", v -> dialog.dismiss()));
+                configureDialog(dialog, shell);
             }
         });
     }
@@ -828,11 +834,33 @@ final class MainActivityOnline {
         return actionCard(
             backupTitle(backup),
             backupDetail(backup),
-            v -> confirm(
-                "Восстановить резервную копию?",
-                "Текущее онлайн-дерево будет заменено выбранной версией. Перед восстановлением GitHub сохранит новое изменение в истории репозитория.",
-                "Восстановить",
-                () -> restoreBackup(dialog, backup)));
+            v -> {
+                AppDialog actions = AppDialog.create(activity, R.drawable.ic_menu_undo, "Резервная копия")
+                    .message(backupTitle(backup) + "\n" + backupDetail(backup))
+                    .choice(R.drawable.ic_menu_upload, "Сохранить локальную копию", "",
+                        () -> saveBackupCopy(backup));
+                if (manager.canEdit()) actions.choice(R.drawable.ic_menu_undo, "Восстановить общее дерево",
+                    "Текущее онлайн-дерево будет заменено после проверки медиа и сохранения защитной локальной версии.",
+                    () -> confirm("Восстановить резервную копию?",
+                        "Выбранная версия заменит текущее общее дерево.", "Восстановить",
+                        () -> restoreBackup(dialog, backup)));
+                actions.action("Закрыть", true, null).show();
+            });
+    }
+
+    private void saveBackupCopy(OnlineTreeManager.BackupInfo backup) {
+        Dialog progress = progressDialog("Резервная копия", "Проверяем дерево и медиа…");
+        progress.show();
+        manager.downloadBackupCopy(backup, new OnlineTreeManager.Callback<TreeState>() {
+            @Override public void onSuccess(TreeState copy) {
+                progress.dismiss();
+                activity.saveOnlineBackupCopy(copy);
+            }
+            @Override public void onError(String message) {
+                progress.dismiss();
+                activity.toast(message);
+            }
+        });
     }
 
     private void restoreBackup(Dialog listDialog, OnlineTreeManager.BackupInfo backup) {

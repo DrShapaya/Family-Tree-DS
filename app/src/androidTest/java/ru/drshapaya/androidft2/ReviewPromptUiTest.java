@@ -120,7 +120,7 @@ public final class ReviewPromptUiTest extends InstrumentationTestCase {
         try (FileOutputStream stream = new FileOutputStream(invalid)) { stream.write("{broken".getBytes("UTF-8")); }
         onMain(() -> ((MainActivityFiles) files()).importFromUri(Uri.fromFile(invalid)));
         await(() -> !(Boolean) field(files(), "importing") && !activity.hasWindowFocus());
-        getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        TestWindowRoots.pressBack(getInstrumentation());
         await(() -> activity.canPromptReview());
         assertEquals(0, backend.requests); assertFalse(prefs.getBoolean("imported", false));
         onMain(() -> assertFalse(activity.state.needsTreeStart()));
@@ -144,7 +144,7 @@ public final class ReviewPromptUiTest extends InstrumentationTestCase {
         SystemClock.sleep(400);
         onMain(() -> { activity.state.selectedPerson().notes="A real record"; activity.bindState(); });
         SystemClock.sleep(1800); assertEquals(0, backend.launches);
-        getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        TestWindowRoots.pressBack(getInstrumentation());
         await(() -> backend.launches == 1);
     }
 

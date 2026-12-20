@@ -36,7 +36,7 @@ final class TreePackageIO {
     private static final String PHOTO_PREFIX = "media/photos/";
     private static final String ATTACHMENT_PREFIX = "media/attachments/";
     private static final long MAX_TREE_BYTES = 25L * 1024L * 1024L;
-    private static final long MAX_PACKAGE_BYTES = 1024L * 1024L * 1024L;
+    static final long MAX_PACKAGE_BYTES = 1024L * 1024L * 1024L;
     private static final long MAX_PACKAGE_MEDIA_BYTES = 1024L * 1024L * 1024L;
     private static final int MAX_ENTRIES = 640;
     private static final int COPY_BUFFER_SIZE = 64 * 1024;
@@ -50,8 +50,57 @@ final class TreePackageIO {
         OutputStream destination,
         String mode
     ) throws Exception {
+        File archive = createVerified(state, store, mode);
+        try (InputStream input = new FileInputStream(archive)) {
+            copy(input, destination);
+        } finally {
+            archive.delete();
+        }
+    }
+
+    static File createVerified(TreeState state, TreeStore store, String mode) throws Exception {
+        File archive = store.mediaStore().createStagingFile("tree-export", ".ftree");
+        try {
+            Map<String, String> checksums = new LinkedHashMap<>();
+            try (OutputStream output = new FileOutputStream(archive)) {
+                writeArchive(state, store, output, mode, checksums);
+            }
+            if (archive.length() > MAX_PACKAGE_BYTES) throw new IOException("Размер .ftree превышает 1 ГБ");
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive)) {
+                if (zip.size() != checksums.size()) throw new IOException("Не удалось проверить состав .ftree");
+                for (Map.Entry<String, String> expected : checksums.entrySet()) {
+                    ZipEntry entry = zip.getEntry(expected.getKey());
+                    if (entry == null) throw new IOException("В архиве отсутствует файл");
+                    try (InputStream input = zip.getInputStream(entry)) {
+                        if (!expected.getValue().equals(digest(input, null).hash))
+                            throw new IOException("Не удалось проверить содержимое .ftree");
+                    }
+                }
+            }
+            return archive;
+        } catch (Exception error) {
+            archive.delete();
+            throw error;
+        }
+    }
+
+    private static void writeArchive(TreeState state, TreeStore store, OutputStream destination,
+                                     String mode, Map<String, String> checksums) throws Exception {
         if (state == null) throw new IOException("Дерево не загружено");
         Set<String> mediaIds = referencedMedia(state);
+        if (mediaIds.size() + 2 > MAX_ENTRIES) throw new IOException("Слишком много файлов внутри .ftree");
+        String treeJson = store.exportText(state);
+        if (treeJson.getBytes(StandardCharsets.UTF_8).length > MAX_TREE_BYTES)
+            throw new IOException("Размер дерева превышает 25 МБ");
+        long mediaBytes = 0;
+        for (String id : mediaIds) {
+            if (!store.mediaStore().exists(id)) throw new IOException("Полная копия недоступна: отсутствует медиафайл");
+            long size = store.mediaStore().size(id);
+            long limit = id.startsWith("photo_") ? TreeMediaStore.MAX_PHOTO_BYTES
+                : mimeFor(id).startsWith("video/") ? TreeMediaStore.MAX_VIDEO_BYTES : TreeMediaStore.MAX_ATTACHMENT_BYTES;
+            if (size > limit || (mediaBytes += size) > MAX_PACKAGE_MEDIA_BYTES)
+                throw new IOException("Размер медиа превышает предел .ftree");
+        }
         JSONObject manifest = new JSONObject()
             .put("format", "ru.drshapaya.familytree")
             .put("containerVersion", 2)
@@ -63,20 +112,59 @@ final class TreePackageIO {
 
         try (ZipOutputStream zip = new ZipOutputStream(destination)) {
             zip.setLevel(1);
-            writeTextEntry(zip, MANIFEST_ENTRY, manifest.toString());
-            writeTextEntry(zip, TREE_ENTRY, store.exportText(state));
-            byte[] buffer = new byte[COPY_BUFFER_SIZE];
+            writeCheckedText(zip, MANIFEST_ENTRY, manifest.toString(), checksums);
+            writeCheckedText(zip, TREE_ENTRY, treeJson, checksums);
             for (String mediaId : mediaIds) {
-                if (!store.mediaStore().exists(mediaId)) continue;
                 String prefix = mediaId.startsWith("photo_") ? PHOTO_PREFIX : ATTACHMENT_PREFIX;
                 zip.putNextEntry(new ZipEntry(prefix + mediaId));
                 try (InputStream input = store.mediaStore().open(mediaId)) {
-                    int read;
-                    while ((read = input.read(buffer)) != -1) zip.write(buffer, 0, read);
+                    DigestResult actual = digest(input, zip);
+                    if (actual.size != store.mediaStore().size(mediaId)) throw new IOException("Медиа изменилось при экспорте");
+                    String expected = mediaId.substring(mediaId.indexOf('_') + 1).split("\\.", 2)[0];
+                    if (expected.matches("[0-9a-f]{64}") && !expected.equals(actual.hash))
+                        throw new IOException("Повреждён медиафайл");
+                    checksums.put(prefix + mediaId, actual.hash);
                 }
                 zip.closeEntry();
             }
             zip.finish();
+        }
+    }
+
+    private static void writeCheckedText(ZipOutputStream zip, String name, String value, Map<String, String> checksums) throws Exception {
+        zip.putNextEntry(new ZipEntry(name));
+        checksums.put(name, digest(new java.io.ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8)), zip).hash);
+        zip.closeEntry();
+    }
+
+    private static final class DigestResult {
+        final String hash;
+        final long size;
+        DigestResult(String hash, long size) { this.hash = hash; this.size = size; }
+    }
+
+    private static DigestResult digest(InputStream input, OutputStream output) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[COPY_BUFFER_SIZE];
+        long total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
+            digest.update(buffer, 0, read);
+            if (output != null) output.write(buffer, 0, read);
+            total += read;
+        }
+        StringBuilder hash = new StringBuilder(64);
+        for (byte value : digest.digest()) hash.append(String.format(Locale.ROOT, "%02x", value & 255));
+        return new DigestResult(hash.toString(), total);
+    }
+
+    private static void copy(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[COPY_BUFFER_SIZE];
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
+            output.write(buffer, 0, n);
         }
     }
 
@@ -99,6 +187,7 @@ final class TreePackageIO {
         int entryCount = 0;
         long mediaBytes = 0L;
         Map<String, String> importedIds = new LinkedHashMap<>();
+        Set<String> entries = new LinkedHashSet<>();
 
         try (ZipInputStream zip = new ZipInputStream(source)) {
             ZipEntry entry;
@@ -110,6 +199,7 @@ final class TreePackageIO {
                     continue;
                 }
                 String name = safeEntryName(entry.getName());
+                if (!entries.add(name)) throw new IOException("Повторяющийся файл в .ftree");
                 if (MANIFEST_ENTRY.equals(name)) {
                     JSONObject manifest = new JSONObject(readUtf8(zip, 256L * 1024L));
                     if (!"ru.drshapaya.familytree".equals(manifest.optString("format"))) {
@@ -133,6 +223,10 @@ final class TreePackageIO {
                     TreeMediaStore.StoredMedia stored = photo
                         ? store.mediaStore().importPhoto(zip, originalId, mime)
                         : store.mediaStore().importAttachment(zip, originalId, mime);
+                    String originalHash = originalId.substring(originalId.indexOf('_') + 1).split("\\.", 2)[0];
+                    if (originalHash.matches("[0-9a-f]{64}")
+                        && !stored.id.startsWith((photo ? "photo_" : "attachment_") + originalHash))
+                        throw new IOException("Повреждён медиафайл в .ftree");
                     mediaBytes += stored.size;
                     if (mediaBytes > MAX_PACKAGE_MEDIA_BYTES) {
                         throw new IOException("Суммарный размер медиа в .ftree превышает 1 ГБ");
@@ -193,7 +287,7 @@ final class TreePackageIO {
                 || (header[2] == 7 && header[3] == 8));
     }
 
-    private static Set<String> referencedMedia(TreeState state) {
+    static Set<String> referencedMedia(TreeState state) {
         Set<String> ids = new LinkedHashSet<>();
         for (Person person : state.people.values()) {
             if (person == null) continue;
@@ -218,6 +312,35 @@ final class TreePackageIO {
             }
         }
         return ids;
+    }
+
+    static TreeState withoutMedia(TreeState source) {
+        TreeState copy = TreeStateCopier.copy(source);
+        for (Person person : copy.people.values()) {
+            person.photo = "";
+            person.photoMediaId = "";
+            for (Memory memory : person.memories) {
+                memory.attachments.clear();
+                memory.data = "";
+                memory.filename = "";
+                memory.mimeType = "";
+            }
+        }
+        copy.photoAlbumMedia.clear();
+        copy.familyAlbumMedia.clear();
+        copy.personAlbumMedia.clear();
+        for (List<PhotoAlbumFolder> folders : copy.photoAlbumFolders.values()) {
+            for (PhotoAlbumFolder folder : folders) folder.photoMediaIds.clear();
+        }
+        return copy;
+    }
+
+    static boolean sameContent(File archive, InputStream delivered) throws Exception {
+        try (InputStream source = new FileInputStream(archive)) {
+            DigestResult expected = digest(source, null);
+            DigestResult actual = digest(delivered, null);
+            return expected.size == actual.size && expected.hash.equals(actual.hash);
+        }
     }
 
     private static void addAlbumMedia(Set<String> ids, Map<String, List<String>> albums) {
@@ -287,6 +410,7 @@ final class TreePackageIO {
         long total = 0L;
         int read;
         while ((read = input.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Операция отменена");
             total += read;
             if (total > limit) throw new IOException("Файл внутри .ftree слишком большой");
             if (output != null) output.write(buffer, 0, read);
@@ -314,7 +438,8 @@ final class TreePackageIO {
     private static String mimeFor(String filename) {
         int dot = filename.lastIndexOf('.');
         String extension = dot < 0 ? "" : filename.substring(dot + 1).toLowerCase(Locale.ROOT);
-        String mime = extension.isEmpty()
+        MimeTypeMap types = MimeTypeMap.getSingleton();
+        String mime = extension.isEmpty() || types == null
             ? null
             : MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
         return mime == null ? "application/octet-stream" : mime;

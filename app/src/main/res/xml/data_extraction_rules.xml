@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="file" path="androidft2-current.ftree" />
+        <exclude domain="file" path="androidft2-current.ftree.bak" />
+        <exclude domain="file" path="androidft2-current.ftree.new" />
+        <exclude domain="file" path="androidft2-versions" />
+        <exclude domain="file" path="androidft2-media" />
+        <exclude domain="file" path="androidft-online-journal" />
         <exclude domain="sharedpref" path="androidft-review.xml" />
         <exclude domain="sharedpref" path="androidft-online-secret-values.xml" />
         <exclude domain="sharedpref" path="androidft-online-v1.xml" />
@@ -10,6 +16,12 @@
         <exclude domain="file" path="androidft-online-pending.json.bak" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="file" path="androidft2-current.ftree" />
+        <exclude domain="file" path="androidft2-current.ftree.bak" />
+        <exclude domain="file" path="androidft2-current.ftree.new" />
+        <exclude domain="file" path="androidft2-versions" />
+        <exclude domain="file" path="androidft2-media" />
+        <exclude domain="file" path="androidft-online-journal" />
         <exclude domain="sharedpref" path="androidft-review.xml" />
         <exclude domain="sharedpref" path="androidft-online-secret-values.xml" />
         <exclude domain="sharedpref" path="androidft-online-v1.xml" />

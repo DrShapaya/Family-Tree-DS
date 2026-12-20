@@ -36,6 +36,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,6 +45,10 @@ import java.util.concurrent.atomic.AtomicLong;
 final class OnlineTreeManager {
     interface Listener {
         void onRemoteTree(TreeState remote, String message);
+        default void onRemoteTree(TreeState remote, String message, java.util.function.Consumer<Boolean> completion) {
+            onRemoteTree(remote, message);
+            completion.accept(true);
+        }
         void onMediaChanged();
         void onEditingPermissionChanged(boolean canEdit);
         void onStatusChanged();
@@ -193,6 +198,8 @@ final class OnlineTreeManager {
     private volatile boolean foregroundChecks;
     private volatile boolean closed;
     private volatile boolean dirty;
+    private volatile boolean bindingUnverified;
+    private volatile boolean applyingRemote;
     private volatile boolean localChangePending;
     private volatile String pendingStateJson = "";
     private volatile Set<String> pendingMediaIds = new HashSet<>();
@@ -211,7 +218,7 @@ final class OnlineTreeManager {
             if (foregroundWorkRunning.compareAndSet(false, true)) {
                 worker.execute(() -> {
                     try {
-                        if (config.connected()) {
+                        if (config.connected() && config.documentMatches() && !bindingUnverified && !applyingRemote && !store.recoveryRequired()) {
                             ensureIdentityVerified();
                             if (!config.connected()) return;
                             refreshEditingPermission();
@@ -251,13 +258,14 @@ final class OnlineTreeManager {
         api = transport == null ? new GitHubApi(this.context) : transport;
         connectivityManager = (ConnectivityManager) this.context.getSystemService(
             Context.CONNECTIVITY_SERVICE);
-        config = new OnlineTreeConfig(context);
+        config = new OnlineTreeConfig(context, store::documentId);
         localChangePending = config.localEditPending();
         refreshStatus();
     }
 
     boolean signedIn() { return config.signedIn(); }
     boolean connected() { return config.connected(); }
+    boolean hasTreeBinding() { return !config.treeFullName().isEmpty(); }
     boolean isOwner() { return config.isOwner(); }
     String login() { return config.login(); }
     String treeName() { return config.treeFullName(); }
@@ -283,7 +291,7 @@ final class OnlineTreeManager {
     }
 
     boolean canEdit() {
-        return !config.connected() || config.isOwner() || config.canEdit();
+        return !hasTreeBinding() || (config.connected() && config.documentMatches() && !bindingUnverified && (config.isOwner() || config.canEdit()));
     }
 
     void startForegroundChecks() {
@@ -555,9 +563,11 @@ final class OnlineTreeManager {
     }
 
     void signOut() {
+        if (applyingRemote) { post(() -> listener.onMessage("Дождитесь сохранения общего дерева")); return; }
         sessionGeneration.incrementAndGet();
         config.signOut();
         dirty = false;
+        bindingUnverified = false;
         localChangePending = false;
         pendingStateJson = "";
         pendingMediaIds = new HashSet<>();
@@ -569,9 +579,11 @@ final class OnlineTreeManager {
     }
 
     void disconnectTree() {
+        if (applyingRemote) { post(() -> listener.onMessage("Дождитесь сохранения общего дерева")); return; }
         sessionGeneration.incrementAndGet();
         config.clearTree();
         dirty = false;
+        bindingUnverified = false;
         localChangePending = false;
         pendingStateJson = "";
         pendingMediaIds = new HashSet<>();
@@ -608,7 +620,7 @@ final class OnlineTreeManager {
                 String repo = repository.optString("name", repositoryName);
 
                 String stateJson = serializeState(snapshot);
-                syncMediaUp(referencedMedia(snapshot), owner, repo, treeId);
+                syncMediaUp(referencedMedia(snapshot), owner, repo, treeId, operationToken, () -> sessionActive(generation));
                 if (!sessionActive(generation)) return;
                 String document = onlineDocument(treeId, stateJson, config.login(), 1L);
                 GitHubApi.FileContent uploaded = api.putFile(
@@ -627,7 +639,6 @@ final class OnlineTreeManager {
                 }
                 if (!sessionActive(generation)) throw new InterruptedException();
                 String secret = OnlineInviteKey.newSecret();
-                config.writeBase(stateJson);
                 config.setTree(
                     owner,
                     repo,
@@ -636,6 +647,7 @@ final class OnlineTreeManager {
                     secret,
                     true,
                     uploaded.sha);
+                config.writeBase(stateJson);
                 config.setLastBackup(
                     OnlineTreeBackup.hashState(stateJson),
                     System.currentTimeMillis());
@@ -747,9 +759,11 @@ final class OnlineTreeManager {
         }
         setStatus("Загружаем онлайн-дерево…");
         long generation = sessionGeneration.get();
+        long expectedEdit = localEditEpoch.get();
         worker.execute(() -> {
             try {
                 if (!sessionActive(generation)) return;
+                if (!store.protectCurrentVersion()) throw new IllegalStateException("Не удалось сохранить локальную версию перед подключением");
                 ensureIdentityVerified();
                 GitHubApi.FileContent remote = api.getFile(
                     config.token(),
@@ -763,9 +777,9 @@ final class OnlineTreeManager {
                     throw new IllegalStateException("Онлайн-дерево повреждено");
                 }
                 TreeState restored = store.parse(stateJson.toString());
-                if (!sessionActive(generation)) return;
+                if (!sessionActive(generation) || expectedEdit != localEditEpoch.get())
+                    throw new IllegalStateException("Локальное дерево изменилось. Повторите подключение.");
                 String canonicalState = stateJson.toString();
-                config.writeBase(canonicalState);
                 config.setTree(
                     available.owner,
                     available.repo,
@@ -774,6 +788,8 @@ final class OnlineTreeManager {
                     "",
                     available.ownerAccount,
                     remote.sha);
+                preserveExistingJournal();
+                config.writeBase(canonicalState);
                 config.setCanEdit(available.canEdit);
                 config.setLastBackup(
                     OnlineTreeBackup.hashState(canonicalState),
@@ -789,8 +805,7 @@ final class OnlineTreeManager {
                 mediaAuditNeeded = true;
                 lastError = "";
                 refreshStatus();
-                deliverRemote(restored, "Онлайн-дерево восстановлено");
-                post(() -> callback.onSuccess(null));
+                deliverRemote(restored, "Онлайн-дерево восстановлено", callback);
                 continueMediaRestore(
                     restored,
                     available.owner,
@@ -823,14 +838,14 @@ final class OnlineTreeManager {
     private static boolean repositoryCanEdit(JSONObject repository) {
         if (repository == null) return true;
         JSONObject permissions = repository.optJSONObject("permissions");
-        if (permissions == null) return true;
+        if (permissions == null) return false;
         return permissions.optBoolean("push", false)
             || permissions.optBoolean("admin", false)
             || permissions.optBoolean("maintain", false);
     }
 
     private void refreshEditingPermission() throws Exception {
-        if (!config.connected()) return;
+        if (!config.connected() || !config.documentMatches()) return;
         boolean previous = canEdit();
         boolean current = config.isOwner() || repositoryCanEdit(api.getRepository(
             config.token(),
@@ -860,9 +875,11 @@ final class OnlineTreeManager {
         }
         setStatus("Отправляем запрос главе…");
         long generation = sessionGeneration.get();
+        long expectedEdit = localEditEpoch.get();
         worker.execute(() -> {
             try {
                 if (!sessionActive(generation)) return;
+                if (!store.protectCurrentVersion()) throw new IllegalStateException("Не удалось сохранить локальную версию перед подключением");
                 ensureIdentityVerified();
                 JSONObject gist = api.getGist(config.token(), parsed.gistId);
                 JSONObject gistOwner = gist.optJSONObject("owner");
@@ -898,8 +915,8 @@ final class OnlineTreeManager {
                         JSONObject remoteStateJson = document.optJSONObject("state");
                         if (remoteStateJson == null) throw new IllegalStateException("Файл дерева повреждён");
                         TreeState remoteState = store.parse(remoteStateJson.toString());
-                        if (!sessionActive(generation)) return;
-                        config.writeBase(remoteStateJson.toString());
+                        if (!sessionActive(generation) || expectedEdit != localEditEpoch.get())
+                            throw new IllegalStateException("Локальное дерево изменилось. Повторите подключение.");
                         config.setTree(
                             owner,
                             repo,
@@ -908,6 +925,8 @@ final class OnlineTreeManager {
                             parsed.secret,
                             false,
                             remote.sha);
+                        preserveExistingJournal();
+                        config.writeBase(remoteStateJson.toString());
                         config.setCanEdit(true);
                         post(() -> listener.onEditingPermissionChanged(true));
                         config.clearPending();
@@ -918,8 +937,7 @@ final class OnlineTreeManager {
                         mediaAuditNeeded = true;
                         lastError = "";
                         refreshStatus();
-                        deliverRemote(remoteState, "Онлайн-дерево подключено");
-                        post(() -> callback.onSuccess(null));
+                        deliverRemote(remoteState, "Онлайн-дерево подключено", callback);
                         continueMediaRestore(
                             remoteState,
                             owner,
@@ -945,6 +963,11 @@ final class OnlineTreeManager {
     void syncNow(Callback<Void> callback) {
         if (!config.connected()) {
             callback.onError("Онлайн-дерево не подключено");
+            return;
+        }
+        if (applyingRemote) { callback.onError("Дождитесь сохранения общего дерева"); return; }
+        if (bindingUnverified || !config.documentMatches()) {
+            callback.onError("Не удалось подтвердить привязку общего дерева. Сохраните локальную копию.");
             return;
         }
         setStatus("Синхронизация…");
@@ -985,7 +1008,8 @@ final class OnlineTreeManager {
             try {
                 if (!sessionActive(generation)) return;
                 ensureIdentityVerified();
-                List<BackupInfo> backups = loadOnlineBackups(true);
+                List<BackupInfo> backups = loadOnlineBackups(
+                    new BackupTarget(config.token(), config.owner(), config.repo(), config.treeId(), config.login(), generation), false);
                 if (!sessionActive(generation)) return;
                 refreshStatus();
                 post(() -> callback.onSuccess(backups));
@@ -1009,41 +1033,60 @@ final class OnlineTreeManager {
         }
         setStatus("Загружаем резервную копию…");
         long generation = sessionGeneration.get();
+        long expectedEdit = localEditEpoch.get();
         worker.execute(() -> {
             try {
                 if (!sessionActive(generation)) return;
                 ensureIdentityVerified();
+                refreshEditingPermission();
+                if (!canEdit() || dirty || localChangePending || !sessionActive(generation))
+                    throw new IllegalStateException("Сначала завершите синхронизацию локальных изменений");
+                String token = config.token(), owner = config.owner(), repo = config.repo(), treeId = config.treeId();
                 GitHubApi.FileContent current = api.getFile(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    token,
+                    owner,
+                    repo,
                     TREE_PATH);
+                JSONObject currentDocument = new JSONObject(current.text);
+                validateOnlineDocument(currentDocument, treeId);
+                if (!current.sha.equals(config.lastSha()))
+                    throw new IllegalStateException("Общее дерево изменилось. Сначала синхронизируйте его.");
+                TreeState currentState = store.parse(currentDocument.getJSONObject("state").toString());
+                syncMediaDown(currentState, owner, repo, treeId);
+                if (!store.protectVersion(currentState))
+                    throw new IllegalStateException("Не удалось сохранить версию перед восстановлением");
                 String documentText = api.getBlobText(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    token,
+                    owner,
+                    repo,
                     backup.mainSha);
                 JSONObject document = new JSONObject(documentText);
-                validateOnlineDocument(document, config.treeId());
+                validateOnlineDocument(document, treeId);
                 JSONObject stateJson = document.optJSONObject("state");
                 if (stateJson == null) throw new IllegalStateException("Резервная копия повреждена");
                 TreeState restored = store.parse(stateJson.toString());
                 String restoredState = stateJson.toString();
-                syncMediaDown(restored, config.owner(), config.repo(), config.treeId());
+                syncMediaDown(restored, owner, repo, treeId);
+                for (String id : referencedMedia(restored)) {
+                    if (!store.mediaStore().validContent(id)) throw new IllegalStateException("В резервной копии отсутствует или повреждён медиафайл");
+                }
+                refreshEditingPermission();
+                if (!sessionActive(generation) || !canEdit() || expectedEdit != localEditEpoch.get())
+                    throw new IllegalStateException("Дерево изменилось. Повторите восстановление.");
                 String restoredDocument = onlineDocument(
-                    config.treeId(),
+                    treeId,
                     restoredState,
                     config.login(),
                     Math.max(backup.revision, new JSONObject(current.text).optLong("revision", 0L)) + 1L);
                 GitHubApi.FileContent uploaded = api.putFile(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    token,
+                    owner,
+                    repo,
                     TREE_PATH,
                     restoredDocument,
                     current.sha,
                     "Восстановлен онлайн-бэкап Family Tree DS");
-                if (!sessionActive(generation)) return;
+                if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) return;
                 config.writeBase(restoredState);
                 config.setLastRemote(uploaded.sha, uploaded.etag);
                 config.setLastBackup(
@@ -1058,13 +1101,39 @@ final class OnlineTreeManager {
                 mediaAuditNeeded = true;
                 lastError = "";
                 refreshStatus();
-                deliverRemote(restored, "Онлайн-бэкап восстановлен");
-                post(() -> callback.onSuccess(null));
+                deliverRemote(restored, "Онлайн-бэкап восстановлен", callback);
             } catch (Exception error) {
                 if (!sessionActive(generation)) return;
                 String message = friendlyError(error);
                 setError(error);
                 post(() -> callback.onError(message));
+            }
+        });
+    }
+
+    void downloadBackupCopy(BackupInfo backup, Callback<TreeState> callback) {
+        if (!config.connected() || backup == null || backup.mainSha.isEmpty()) {
+            callback.onError("Резервная копия недоступна");
+            return;
+        }
+        long generation = sessionGeneration.get();
+        worker.execute(() -> {
+            try {
+                if (!sessionActive(generation)) return;
+                ensureIdentityVerified();
+                String owner = config.owner(), repo = config.repo(), treeId = config.treeId();
+                String token = config.token();
+                JSONObject document = new JSONObject(api.getBlobText(token, owner, repo, backup.mainSha));
+                validateOnlineDocument(document, treeId);
+                TreeState copy = store.parse(document.getJSONObject("state").toString());
+                if (!sessionActive(generation)) return;
+                syncMediaDown(copy, owner, repo, treeId);
+                if (!sessionActive(generation)) return;
+                for (String id : referencedMedia(copy)) if (!store.mediaStore().validContent(id))
+                    throw new IllegalStateException("В резервной копии отсутствует или повреждён медиафайл");
+                post(() -> { if (sessionActive(generation)) callback.onSuccess(copy); });
+            } catch (Exception error) {
+                post(() -> { if (sessionActive(generation)) callback.onError(friendlyError(error)); });
             }
         });
     }
@@ -1248,19 +1317,20 @@ final class OnlineTreeManager {
         if (snapshot == null || !config.connected() || !canEdit() || closed) return;
         if (snapshot.localEditEpoch != localEditEpoch.get()) return;
         long revision = localRevision.incrementAndGet();
+        long generation = sessionGeneration.get();
         TreeState copy = TreeStateCopier.copy(snapshot);
         worker.execute(() -> {
             try {
-                if (copy.localEditEpoch != localEditEpoch.get()) return;
+                if (!sessionActive(generation) || !config.documentMatches() || copy.localEditEpoch != localEditEpoch.get()) return;
                 String json = serializeState(copy);
                 Set<String> mediaIds = referencedMedia(copy);
                 String base = config.readBase();
                 boolean unchanged = !base.isEmpty() && sameJson(base, json);
-                if (copy.localEditEpoch != localEditEpoch.get()) return;
+                if (!sessionActive(generation) || copy.localEditEpoch != localEditEpoch.get()) return;
                 // Large JSON writes stay outside the lock used by UI edit notifications.
                 if (!unchanged) config.writePending(json);
                 synchronized (localEditLock) {
-                    if (copy.localEditEpoch != localEditEpoch.get()) return;
+                    if (!sessionActive(generation) || copy.localEditEpoch != localEditEpoch.get()) return;
                     if (unchanged) {
                         config.clearPending();
                         config.setLocalEditPending(false);
@@ -1307,19 +1377,33 @@ final class OnlineTreeManager {
     }
 
     void reconcileLocalTree(TreeState snapshot) {
-        if (snapshot == null || !config.connected() || !canEdit() || closed) return;
+        if (snapshot == null || !config.connected() || closed || store.recoveryRequired()) return;
         TreeState copy = TreeStateCopier.copy(snapshot);
+        long generation = sessionGeneration.get();
         worker.execute(() -> {
             try {
                 String local = serializeState(copy);
+                if (!sessionActive(generation)) return;
+                if (config.legacyBinding() && !config.bindLegacyDocument(local)) {
+                    bindingUnverified = true;
+                    throw new IllegalStateException("Не удалось подтвердить привязку общего дерева. Сохраните локальную копию.");
+                }
+                if (!canEdit() || !config.documentMatches()) return;
+                post(() -> listener.onEditingPermissionChanged(canEdit()));
                 String base = config.readBase();
                 String pending = config.readPending();
                 boolean hasLocalJournal = config.localEditPending() || !pending.isEmpty();
                 boolean unchanged = !base.isEmpty() && sameJson(local, base);
-                boolean keepLocal = base.isEmpty() || hasLocalJournal;
+                if (base.isEmpty() || (!unchanged && !hasLocalJournal)
+                    || (unchanged && !pending.isEmpty() && !sameJson(local, pending))) {
+                    bindingUnverified = true;
+                    post(() -> listener.onEditingPermissionChanged(false));
+                    throw new OnlineTreeMerge.Conflict();
+                }
+                boolean keepLocal = hasLocalJournal;
                 Set<String> mediaIds = keepLocal ? referencedMedia(copy) : new HashSet<>();
                 TreeState accepted = !unchanged && !keepLocal ? store.parse(base) : null;
-                if (copy.localEditEpoch != localEditEpoch.get()) return;
+                if (!sessionActive(generation) || copy.localEditEpoch != localEditEpoch.get()) return;
                 if (!unchanged && keepLocal) config.writePending(local);
                 synchronized (localEditLock) {
                     if (copy.localEditEpoch != localEditEpoch.get()) return;
@@ -1494,30 +1578,33 @@ final class OnlineTreeManager {
     private void pushPending() throws Exception {
         if (!config.connected() || !dirty || localChangePending) return;
         long expectedEdit = localEditEpoch.get();
-        ensureIdentityVerified();
-        if (!config.connected()) return;
         long generation = sessionGeneration.get();
+        ensureIdentityVerified();
+        if (!sessionActive(generation) || !config.connected()) return;
+        refreshEditingPermission();
+        if (!canEdit()) return;
+        String owner = config.owner(), repo = config.repo(), treeId = config.treeId();
+        String token = config.token(), login = config.login();
         String local = pendingStateJson;
         if (local == null || local.isEmpty()) return;
         setStatus("Синхронизация…");
-        syncMediaUp(
-            pendingMediaIds,
-            config.owner(),
-            config.repo(),
-            config.treeId());
         for (int attempt = 0; attempt < 4; attempt++) {
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get() || !canEdit()) return;
             GitHubApi.FileContent remoteFile = api.getFile(
-                config.token(),
-                config.owner(),
-                config.repo(),
+                token,
+                owner,
+                repo,
                 TREE_PATH);
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) return;
             JSONObject remoteDocument = new JSONObject(remoteFile.text);
-            validateOnlineDocument(remoteDocument, config.treeId());
+            validateOnlineDocument(remoteDocument, treeId);
             JSONObject remoteObject = remoteDocument.optJSONObject("state");
             if (remoteObject == null) throw new IllegalStateException("Онлайн-дерево повреждено");
+            TreeStore.requireSupportedVersion(remoteObject);
             String remote = remoteObject.toString();
             String merged = local;
             String base = config.readBase();
+            if (base.isEmpty() && !sameJson(remote, local)) throw new OnlineTreeMerge.Conflict();
             long revision = remoteDocument.optLong("revision", 0L) + 1L;
             if (!base.isEmpty() && !sameJson(remote, base)) {
                 merged = OnlineTreeMerge.merge(
@@ -1525,22 +1612,32 @@ final class OnlineTreeManager {
                     new JSONObject(local),
                     new JSONObject(remote)).toString();
             }
+            OnlineTreeMerge.validateNewRelationships(remoteObject, new JSONObject(merged));
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get() || !canEdit()) return;
+            refreshEditingPermission();
+            if (!canEdit() || !sessionActive(generation)) return;
+            syncMediaUp(referencedMedia(store.parse(merged)), owner, repo, treeId, token,
+                () -> sessionActive(generation) && expectedEdit == localEditEpoch.get() && canEdit());
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get() || !canEdit()) return;
+            refreshEditingPermission();
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get() || !canEdit()) return;
             String document = onlineDocument(
-                config.treeId(),
+                treeId,
                 merged,
-                config.login(),
+                login,
                 revision);
             try {
                 GitHubApi.FileContent uploaded = api.putFile(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    token,
+                    owner,
+                    repo,
                     TREE_PATH,
                     document,
                     remoteFile.sha,
                     "Синхронизация Family Tree DS");
                 if (generation != sessionGeneration.get() || !config.connected()) return;
-                maybeStoreOnlineBackup(base, merged, revision, uploaded.sha);
+                maybeStoreOnlineBackup(base, merged, revision, uploaded.sha,
+                    new BackupTarget(token, owner, repo, treeId, login, generation));
                 String acceptedJson = merged;
                 TreeState mergedState = sameJson(local, merged) ? null : store.parse(merged);
                 acceptRemote(mergedState, "Изменения объединены", generation, expectedEdit, () -> {
@@ -1565,16 +1662,17 @@ final class OnlineTreeManager {
         String previousState,
         String currentState,
         long revision,
-        String mainSha
+        String mainSha, BackupTarget target
     ) {
         try {
+            if (!backupTargetActive(target) || !canEdit()) throw new InterruptedException();
             JSONObject backup = OnlineTreeBackup.create(
-                config.treeId(),
+                target.treeId,
                 previousState,
                 currentState,
                 revision,
                 mainSha,
-                config.login());
+                target.login);
             long now = System.currentTimeMillis();
             if (!OnlineTreeBackup.shouldStore(
                 backup,
@@ -1584,23 +1682,40 @@ final class OnlineTreeManager {
                 return;
             }
             setStatus("Создаём резервную дельту…");
-            writeOnlineBackupWithRetry(backup, revision, now);
+            writeOnlineBackupWithRetry(backup, revision, now, target);
+            if (!backupTargetActive(target)) return;
             config.setLastBackup(backup.optString("currentHash", ""), now);
-            pruneOnlineBackups();
+            loadOnlineBackups(target, true);
         } catch (Exception error) {
             DiagnosticsLogger.handled(context, "online-backup", error);
         }
     }
 
-    private void writeOnlineBackupWithRetry(JSONObject backup, long revision, long createdAt)
+    private static final class BackupTarget {
+        final String token, owner, repo, treeId, login;
+        final long generation;
+        BackupTarget(String token, String owner, String repo, String treeId, String login, long generation) {
+            this.token = token; this.owner = owner; this.repo = repo; this.treeId = treeId;
+            this.login = login; this.generation = generation;
+        }
+    }
+
+    private boolean backupTargetActive(BackupTarget target) {
+        return sessionActive(target.generation) && config.documentMatches()
+            && target.treeId.equals(config.treeId()) && target.owner.equals(config.owner())
+            && target.repo.equals(config.repo()) && !store.recoveryRequired();
+    }
+
+    private void writeOnlineBackupWithRetry(JSONObject backup, long revision, long createdAt, BackupTarget target)
         throws Exception {
         Exception last = null;
         for (int attempt = 0; attempt < 3; attempt++) {
+            if (!backupTargetActive(target) || !canEdit()) throw new InterruptedException();
             try {
                 api.putFile(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    target.token,
+                    target.owner,
+                    target.repo,
                     backupPath(revision, createdAt, attempt),
                     backup.toString(2),
                     "",
@@ -1626,19 +1741,20 @@ final class OnlineTreeManager {
             + ".json";
     }
 
-    private List<BackupInfo> loadOnlineBackups(boolean prune) throws Exception {
+    private List<BackupInfo> loadOnlineBackups(BackupTarget target, boolean prune) throws Exception {
         List<GitHubApi.ContentItem> files = new ArrayList<>();
-        collectBackupFiles(BACKUP_PATH_PREFIX, files, 0);
+        collectBackupFiles(BACKUP_PATH_PREFIX, files, 0, target);
         List<BackupInfo> result = new ArrayList<>();
         for (GitHubApi.ContentItem file : files) {
+            if (!backupTargetActive(target)) throw new InterruptedException();
             if (!file.path.endsWith(".json")) continue;
             try {
                 GitHubApi.FileContent content = api.getFile(
-                    config.token(),
-                    config.owner(),
-                    config.repo(),
+                    target.token,
+                    target.owner,
+                    target.repo,
                     file.path);
-                BackupInfo info = backupInfo(file.path, content.sha.isEmpty() ? file.sha : content.sha, content.text);
+                BackupInfo info = backupInfo(file.path, content.sha.isEmpty() ? file.sha : content.sha, content.text, target.treeId);
                 if (info != null) result.add(info);
             } catch (Exception error) {
                 if (isTransientNetworkError(error)) throw error;
@@ -1646,26 +1762,18 @@ final class OnlineTreeManager {
             }
         }
         Collections.sort(result, (a, b) -> Long.compare(b.createdAt, a.createdAt));
-        return prune ? pruneBackupList(result) : result;
+        return prune ? pruneBackupList(result, target) : result;
     }
 
-    private void pruneOnlineBackups() {
-        try {
-            loadOnlineBackups(true);
-        } catch (Exception error) {
-            DiagnosticsLogger.handled(context, "online-backup-prune", error);
-        }
-    }
-
-    private List<BackupInfo> pruneBackupList(List<BackupInfo> backups) {
+    private List<BackupInfo> pruneBackupList(List<BackupInfo> backups, BackupTarget target) {
         List<BackupInfo> kept = new ArrayList<>();
         Set<String> hashes = new HashSet<>();
         long cutoff = System.currentTimeMillis() - BACKUP_RETENTION_MS;
         for (BackupInfo backup : backups) {
             boolean expired = backup.createdAt > 0L && backup.createdAt < cutoff;
             boolean duplicate = !backup.currentHash.isEmpty() && !hashes.add(backup.currentHash);
-            if (expired || duplicate) {
-                deleteBackupQuietly(backup);
+            if ((expired || duplicate) && backupTargetActive(target) && canEdit()) {
+                deleteBackupQuietly(backup, target);
             } else {
                 kept.add(backup);
             }
@@ -1676,15 +1784,16 @@ final class OnlineTreeManager {
     private void collectBackupFiles(
         String directory,
         List<GitHubApi.ContentItem> output,
-        int depth
+        int depth, BackupTarget target
     ) throws Exception {
+        if (!backupTargetActive(target)) throw new InterruptedException();
         if (depth > 5) return;
         List<GitHubApi.ContentItem> items;
         try {
             items = api.listDirectory(
-                config.token(),
-                config.owner(),
-                config.repo(),
+                target.token,
+                target.owner,
+                target.repo,
                 directory);
         } catch (GitHubApi.ApiException missing) {
             if (missing.status == 404) return;
@@ -1692,18 +1801,18 @@ final class OnlineTreeManager {
         }
         for (GitHubApi.ContentItem item : items) {
             if ("dir".equals(item.type)) {
-                collectBackupFiles(item.path, output, depth + 1);
+                collectBackupFiles(item.path, output, depth + 1, target);
             } else if ("file".equals(item.type) && item.path.endsWith(".json")) {
                 output.add(item);
             }
         }
     }
 
-    private BackupInfo backupInfo(String path, String sha, String text) throws Exception {
+    private BackupInfo backupInfo(String path, String sha, String text, String treeId) throws Exception {
         JSONObject backup = new JSONObject(text == null ? "{}" : text);
         if (!"ru.drshapaya.androidft.online-backup".equals(backup.optString("format", ""))
             || backup.optInt("protocol", 0) != 1
-            || !config.treeId().equals(backup.optString("treeId", ""))) {
+            || !treeId.equals(backup.optString("treeId", ""))) {
             return null;
         }
         JSONObject summary = backup.optJSONObject("summary");
@@ -1723,13 +1832,13 @@ final class OnlineTreeManager {
             arrayLength(media, "removed"));
     }
 
-    private void deleteBackupQuietly(BackupInfo backup) {
+    private void deleteBackupQuietly(BackupInfo backup, BackupTarget target) {
         if (backup == null || backup.path.isEmpty() || backup.sha.isEmpty()) return;
         try {
             api.deleteFile(
-                config.token(),
-                config.owner(),
-                config.repo(),
+                target.token,
+                target.owner,
+                target.repo,
                 backup.path,
                 backup.sha,
                 "Очистка резервных дельт Family Tree DS");
@@ -1745,7 +1854,7 @@ final class OnlineTreeManager {
 
     private void pullRemote(boolean announce) throws Exception {
         long expectedEdit = localEditEpoch.get();
-        if (!config.connected()) return;
+        if (!config.connected() || !config.documentMatches() || bindingUnverified || store.recoveryRequired()) return;
         ensureIdentityVerified();
         if (!config.connected()) return;
         long generation = sessionGeneration.get();
@@ -1784,7 +1893,6 @@ final class OnlineTreeManager {
         boolean treeChanged = !remoteFile.sha.equals(config.lastSha());
         if (treeChanged) cachedAssetsAt = 0L;
         if (treeChanged || mediaAuditNeeded) {
-            syncMediaUp(mediaIds, config.owner(), config.repo(), config.treeId());
             syncMediaDown(parsed, config.owner(), config.repo(), config.treeId());
             mediaAuditNeeded = false;
         }
@@ -1811,16 +1919,16 @@ final class OnlineTreeManager {
     }
 
     private void syncMediaUp(
-        Set<String> mediaIds,
-        String owner,
-        String repo,
-        String treeId
+        Set<String> mediaIds, String owner, String repo, String treeId, String token,
+        java.util.function.BooleanSupplier active
     ) throws Exception {
         if (mediaIds == null || mediaIds.isEmpty()) return;
+        if (!active.getAsBoolean()) return;
         setStatus("Отправляем медиа…");
-        long releaseId = ensureMediaRelease(owner, repo, treeId);
+        long releaseId = ensureMediaRelease(owner, repo, treeId, token, active);
+        if (!active.getAsBoolean()) return;
         Map<String, GitHubApi.ReleaseAsset> remoteAssets =
-            releaseAssets(owner, repo, releaseId);
+            releaseAssets(owner, repo, releaseId, token);
         int uploadTotal = 0;
         for (String mediaId : mediaIds) {
             File candidate = store.mediaStore().file(mediaId);
@@ -1832,16 +1940,22 @@ final class OnlineTreeManager {
         }
         int uploadIndex = 0;
         for (String mediaId : mediaIds) {
+            if (!active.getAsBoolean()) return;
             File file = store.mediaStore().file(mediaId);
-            if (file == null || !file.isFile()) continue;
             GitHubApi.ReleaseAsset existing = remoteAssets.get(mediaId);
+            if (file == null || !file.isFile()) {
+                if (existing == null) throw new IllegalStateException("Отсутствует вложение общего дерева");
+                continue;
+            }
             if (assetMatches(existing, file)) {
                 continue;
             }
             if (existing != null) {
-                deleteStaleAsset(owner, repo, existing);
-                remoteAssets.remove(mediaId);
+                if (!active.getAsBoolean()) return;
+                throw new IllegalStateException("Медиафайл в общем дереве требует проверки");
             }
+            if (!active.getAsBoolean()) return;
+            if (!store.mediaStore().validContent(mediaId)) throw new IllegalStateException("Повреждён локальный медиафайл");
             uploadIndex++;
             GitHubApi.ReleaseAsset uploaded = uploadMediaWithRetry(
                 owner,
@@ -1850,7 +1964,7 @@ final class OnlineTreeManager {
                 mediaId,
                 file,
                 uploadIndex,
-                uploadTotal);
+                uploadTotal, token, active);
             remoteAssets.put(mediaId, uploaded);
             cachedAssets.put(mediaId, uploaded);
         }
@@ -1863,16 +1977,19 @@ final class OnlineTreeManager {
         String mediaId,
         File file,
         int index,
-        int total
+        int total, String token, java.util.function.BooleanSupplier active
     ) throws Exception {
         Exception last = null;
         for (int attempt = 1; attempt <= 3; attempt++) {
+            if (!active.getAsBoolean()) throw new InterruptedException();
+            if (!repositoryCanEdit(api.getRepository(token, owner, repo))) throw new IllegalStateException("Нет права записи в общее дерево");
+            if (!active.getAsBoolean()) throw new InterruptedException();
             setStatus(
                 "Отправляем медиа " + index + " из " + total
                     + (attempt == 1 ? "…" : " · попытка " + attempt + " из 3"));
             try {
                 GitHubApi.ReleaseAsset uploaded = api.uploadReleaseAsset(
-                    config.token(),
+                    token,
                     owner,
                     repo,
                     releaseId,
@@ -1885,15 +2002,16 @@ final class OnlineTreeManager {
                 }
                 return uploaded;
             } catch (Exception error) {
+                if (!active.getAsBoolean()) throw new InterruptedException();
                 last = error;
                 cachedAssetsAt = 0L;
                 GitHubApi.ReleaseAsset remote = null;
                 try {
                     Map<String, GitHubApi.ReleaseAsset> refreshed =
-                        releaseAssets(owner, repo, releaseId);
+                        releaseAssets(owner, repo, releaseId, token);
                     remote = refreshed.get(mediaId);
                     if (assetMatches(remote, file)) return remote;
-                    if (remote != null) deleteStaleAsset(owner, repo, remote);
+                    if (remote != null) throw new IllegalStateException("Медиафайл в общем дереве требует проверки");
                 } catch (Exception refreshError) {
                     if (!isRetryableMediaError(refreshError)) throw refreshError;
                     last = refreshError;
@@ -1905,18 +2023,6 @@ final class OnlineTreeManager {
         throw last == null
             ? new IllegalStateException("Не удалось отправить медиафайл")
             : last;
-    }
-
-    private void deleteStaleAsset(
-        String owner,
-        String repo,
-        GitHubApi.ReleaseAsset asset
-    ) throws Exception {
-        if (asset == null || asset.id <= 0L) return;
-        setStatus("Восстанавливаем прерванную загрузку…");
-        api.deleteReleaseAsset(config.token(), owner, repo, asset.id);
-        cachedAssets.remove(asset.name);
-        cachedAssetsAt = 0L;
     }
 
     private static boolean assetMatches(GitHubApi.ReleaseAsset asset, File file) {
@@ -2105,12 +2211,14 @@ final class OnlineTreeManager {
         }
     }
 
-    private long ensureMediaRelease(String owner, String repo, String treeId) throws Exception {
-        long existing = findMediaRelease(owner, repo, treeId);
+    private long ensureMediaRelease(String owner, String repo, String treeId, String token,
+                                    java.util.function.BooleanSupplier active) throws Exception {
+        long existing = findMediaRelease(owner, repo, treeId, token);
         if (existing > 0L) return existing;
+        if (!active.getAsBoolean()) throw new InterruptedException();
         try {
             JSONObject created = api.createMediaRelease(
-                config.token(),
+                token,
                 owner,
                 repo,
                 mediaReleaseTag(treeId));
@@ -2123,13 +2231,18 @@ final class OnlineTreeManager {
             return releaseId;
         } catch (GitHubApi.ApiException race) {
             if (race.status != 422) throw race;
-            long releaseId = findMediaRelease(owner, repo, treeId);
+            if (!active.getAsBoolean()) throw new InterruptedException();
+            long releaseId = findMediaRelease(owner, repo, treeId, token);
             if (releaseId <= 0L) throw race;
             return releaseId;
         }
     }
 
     private long findMediaRelease(String owner, String repo, String treeId) throws Exception {
+        return findMediaRelease(owner, repo, treeId, config.token());
+    }
+
+    private long findMediaRelease(String owner, String repo, String treeId, String token) throws Exception {
         if (treeId != null
             && treeId.equals(cachedReleaseTreeId)
             && cachedReleaseId > 0L) {
@@ -2137,7 +2250,7 @@ final class OnlineTreeManager {
         }
         try {
             JSONObject release = api.getReleaseByTag(
-                config.token(),
+                token,
                 owner,
                 repo,
                 mediaReleaseTag(treeId));
@@ -2158,12 +2271,17 @@ final class OnlineTreeManager {
         String repo,
         long releaseId
     ) throws Exception {
+        return releaseAssets(owner, repo, releaseId, config.token());
+    }
+
+    private Map<String, GitHubApi.ReleaseAsset> releaseAssets(String owner, String repo, long releaseId,
+                                                             String token) throws Exception {
         if (releaseId == cachedReleaseId
             && System.currentTimeMillis() - cachedAssetsAt < MEDIA_MANIFEST_CACHE) {
             return new HashMap<>(cachedAssets);
         }
         JSONArray source = api.listReleaseAssets(
-            config.token(),
+            token,
             owner,
             repo,
             releaseId);
@@ -2309,34 +2427,86 @@ final class OnlineTreeManager {
         }
     }
 
-    private void deliverRemote(TreeState state, String message) {
+    private void deliverRemote(TreeState state, String message, Callback<Void> callback) {
+        long generation = sessionGeneration.get();
+        long expectedEdit = localEditEpoch.get();
+        applyingRemote = true;
         post(() -> {
-            state.localEditEpoch = localEditEpoch.get();
-            listener.onRemoteTree(state, message);
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get() || !config.documentMatches()) {
+                applyingRemote = false;
+                callback.onError("Документ изменился. Повторите операцию.");
+                return;
+            }
+            state.localEditEpoch = expectedEdit;
+            // Explicit connection/restoration replaces a document. Omitted
+            // album fields must never pull in albums from the prior tree.
+            state.omittedAlbumFields.clear();
+            listener.onRemoteTree(state, message, saved -> {
+                applyingRemote = false;
+                if (!sessionActive(generation)) return;
+                if (saved) { refreshStatus(); callback.onSuccess(null); }
+                else {
+                    bindingUnverified = true;
+                    listener.onEditingPermissionChanged(false);
+                    callback.onError("Не удалось сохранить общее дерево на устройстве. Проверьте копию перед повтором.");
+                }
+            });
         });
+    }
+
+    private void preserveExistingJournal() throws Exception {
+        String oldPending = config.readPending();
+        if (!oldPending.isEmpty() && !store.protectVersion(store.parse(oldPending))) {
+            bindingUnverified = true;
+            throw new IllegalStateException("Не удалось сохранить ранее ожидающие изменения");
+        }
     }
 
     private interface RemoteCommit { void run() throws Exception; }
 
     /** Accept on the UI event loop before advancing the merge base. A newer edit keeps the old base. */
     private void acceptRemote(TreeState state, String message, long generation, long expectedEdit, RemoteCommit commit) {
+        applyingRemote = true;
         post(() -> {
-            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) return;
-            worker.execute(() -> {
-                if (!sessionActive(generation)) return;
-                try { commit.run(); } catch (Exception error) { setError(error); }
-            });
+            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) { applyingRemote = false; return; }
+            java.util.function.Consumer<Boolean> finish = saved -> {
+                if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) {
+                    applyingRemote = false;
+                    return;
+                }
+                if (!saved) {
+                    applyingRemote = false;
+                    setError(new IllegalStateException("Не удалось сохранить общее дерево на устройстве"));
+                    return;
+                }
+                try {
+                    worker.execute(() -> {
+                        try {
+                            if (!sessionActive(generation) || expectedEdit != localEditEpoch.get()) return;
+                            commit.run();
+                        } catch (Exception error) { setError(error); }
+                        finally { applyingRemote = false; refreshStatus(); }
+                    });
+                } catch (RejectedExecutionException error) {
+                    if (!closed) throw error;
+                    applyingRemote = false;
+                }
+            };
             if (state != null) {
                 state.localEditEpoch = expectedEdit;
-                listener.onRemoteTree(state, message);
-            }
+                listener.onRemoteTree(state, message, finish);
+            } else finish.accept(true);
         });
     }
 
     private void refreshStatus() {
-        if (!config.signedIn()) status = "Локально";
+        if (!config.signedIn()) status = config.tokenTemporarilyUnavailable()
+            ? "Защищённое хранилище временно недоступно" : "Локально";
         else if (!config.connected()) status = "GitHub: @" + config.login();
-        else if (!lastError.isEmpty()) status = "Офлайн";
+        else if (applyingRemote) status = "Сохраняем общее дерево…";
+        else if (!lastError.isEmpty()) {
+            if (!"Конфликт синхронизации".equals(status)) status = "Офлайн";
+        }
         else if (localChangePending) status = "Ожидает сохранения";
         else if (dirty) status = "Ожидает синхронизации";
         else status = "Синхронизировано";
@@ -2350,7 +2520,8 @@ final class OnlineTreeManager {
 
     private void setError(Exception error) {
         lastError = friendlyError(error);
-        status = config.connected() ? "Офлайн" : "Ошибка подключения";
+        status = error instanceof OnlineTreeMerge.Conflict ? "Конфликт синхронизации"
+            : config.connected() ? "Офлайн" : "Ошибка подключения";
         DiagnosticsLogger.handled(context, "online", error);
         post(listener::onStatusChanged);
     }

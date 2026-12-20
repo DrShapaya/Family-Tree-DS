@@ -136,7 +136,9 @@ public final class ImportDialogsUiTest extends InstrumentationTestCase {
                 .action("Отмена",false,() -> cancelled[0]=true);
             dialog.setOnCancelListener(d -> cancelled[0]=true); dialog.show();
         });
-        getInstrumentation().waitForIdleSync(); capture("import-progress.png");
+        // Android 7's indeterminate ProgressBar keeps scheduling animation
+        // frames. Synchronize on the UI action rather than waiting indefinitely.
+        capture("import-progress.png", false);
         onMain(() -> { assertNotNull(decor().findViewWithTag("appDialog.progress")); decor().findViewWithTag("appDialog.close").performClick(); });
         getInstrumentation().waitForIdleSync();
         assertTrue(cancelled[0]);
@@ -195,7 +197,11 @@ public final class ImportDialogsUiTest extends InstrumentationTestCase {
         if(failure.get()!=null) throw new AssertionError(failure.get());
     }
     private void capture(String name) throws Exception {
-        getInstrumentation().waitForIdleSync();
+        capture(name, true);
+    }
+
+    private void capture(String name, boolean awaitIdle) throws Exception {
+        if (awaitIdle) getInstrumentation().waitForIdleSync();
         // Wait for Android's window transition before taking a visual QA image.
         android.os.SystemClock.sleep(350);
         Bitmap bitmap=getInstrumentation().getUiAutomation().takeScreenshot();

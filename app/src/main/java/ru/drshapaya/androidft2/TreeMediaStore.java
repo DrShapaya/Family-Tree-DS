@@ -34,6 +34,7 @@ final class TreeMediaStore {
     private static final String PHOTOS_DIRECTORY = "photos";
     private static final String ATTACHMENTS_DIRECTORY = "attachments";
     private static final int COPY_BUFFER_SIZE = 64 * 1024;
+    private static final java.util.concurrent.atomic.AtomicBoolean importsCleaned = new java.util.concurrent.atomic.AtomicBoolean();
 
     private final File root;
     private final File photos;
@@ -41,10 +42,49 @@ final class TreeMediaStore {
     private final File staging;
 
     TreeMediaStore(Context context) {
-        root = new File(context.getFilesDir(), ROOT_DIRECTORY);
+        this(new File(context.getFilesDir(), ROOT_DIRECTORY));
+    }
+
+    TreeMediaStore(File directory) {
+        root = directory;
         photos = new File(root, PHOTOS_DIRECTORY);
         attachments = new File(root, ATTACHMENTS_DIRECTORY);
         staging = new File(root, "staging");
+    }
+
+    static void cleanAbandonedImports(Context context) {
+        if (!importsCleaned.compareAndSet(false, true)) return;
+        File root = new File(new File(context.getFilesDir(), ROOT_DIRECTORY), "staging");
+        File[] entries = root.listFiles((directory, name) -> name.startsWith("prepared-import-"));
+        if (entries != null) for (File entry : entries) deleteTemporaryTree(entry);
+    }
+
+    private static void deleteTemporaryTree(File root) {
+        File[] children = root.listFiles();
+        if (children != null) for (File child : children) deleteTemporaryTree(child);
+        root.delete();
+    }
+
+    void promoteFrom(TreeMediaStore source, java.util.Set<String> ids) throws Exception {
+        for (String id : ids) {
+            if (!source.exists(id)) continue;
+            File target = resolve(id);
+            if (target == null) throw new IOException("Недопустимый идентификатор медиа");
+            if (target.isFile()) {
+                if (!validContent(id)) throw new IOException("Повреждён существующий медиафайл");
+                continue;
+            }
+            ensureDirectory(target.getParentFile());
+            File temporary = createStagingFile("import-media", ".tmp");
+            try {
+                try (InputStream input = source.open(id); FileOutputStream output = new FileOutputStream(temporary)) {
+                    copy(input, output, MAX_VIDEO_BYTES);
+                    output.getFD().sync();
+                }
+                if (!target.isFile() && !temporary.renameTo(target))
+                    throw new IOException("Не удалось перенести медиа");
+            } finally { temporary.delete(); }
+        }
     }
 
     String thumbnailNamespace() { return root.getAbsolutePath(); }
@@ -102,6 +142,20 @@ final class TreeMediaStore {
     boolean exists(String mediaId) {
         File file = resolve(mediaId);
         return file != null && file.isFile();
+    }
+
+    boolean validContent(String mediaId) throws Exception {
+        File file = resolve(mediaId);
+        if (file == null || !file.isFile()) return false;
+        String expected = mediaId.substring(mediaId.indexOf('_') + 1).split("\\.", 2)[0];
+        if (!expected.matches("[0-9a-f]{64}")) return true;
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[COPY_BUFFER_SIZE];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return expected.equals(hex(digest.digest()));
     }
 
     long size(String mediaId) {

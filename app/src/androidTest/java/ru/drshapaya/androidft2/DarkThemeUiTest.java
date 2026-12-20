@@ -14,7 +14,6 @@ import android.test.InstrumentationTestCase;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inspector.WindowInspector;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import org.json.JSONArray;
@@ -277,12 +276,12 @@ public final class DarkThemeUiTest extends InstrumentationTestCase {
         }
     }
     private View topWindow() {
-        java.util.List<View> windows = WindowInspector.getGlobalWindowViews();
+        java.util.List<View> windows = TestWindowRoots.views();
         for (int i = windows.size() - 1; i >= 0; i--) if (windows.get(i).hasWindowFocus()) return windows.get(i);
         return activity.getWindow().getDecorView();
     }
     private void closeWindow() throws InterruptedException {
-        getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        TestWindowRoots.pressBack(getInstrumentation());
         // The parent dialog regains window focus after the platform's dismiss animation.
         Thread.sleep(350); getInstrumentation().waitForIdleSync();
     }

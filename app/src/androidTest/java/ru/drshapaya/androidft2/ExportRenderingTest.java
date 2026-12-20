@@ -124,7 +124,15 @@ public class ExportRenderingTest extends InstrumentationTestCase {
                 single.getPixels(a, 0, full.width, 0, 0, full.width, full.height);
                 stitched.getPixels(b, 0, full.width, 0, 0, full.width, full.height);
                 int mismatch = 0;
-                for (int i = 0; i < a.length; i++) if (a[i] != b[i]) mismatch++;
+                // Older Skia versions round paper texture samples differently
+                // when the same drawing is split into integer tile origins.
+                int tolerance = android.os.Build.VERSION.SDK_INT < 29 ? 4 : 0;
+                for (int i = 0; i < a.length; i++) {
+                    if (Math.abs(Color.alpha(a[i]) - Color.alpha(b[i])) > tolerance
+                        || Math.abs(Color.red(a[i]) - Color.red(b[i])) > tolerance
+                        || Math.abs(Color.green(a[i]) - Color.green(b[i])) > tolerance
+                        || Math.abs(Color.blue(a[i]) - Color.blue(b[i])) > tolerance) mismatch++;
+                }
                 save(single, "single.png"); save(stitched, "stitched.png");
                 single.recycle(); stitched.recycle();
                 assertTrue("Tile mismatch pixels: " + mismatch, mismatch < a.length / 200);
@@ -505,6 +513,33 @@ public class ExportRenderingTest extends InstrumentationTestCase {
         save(screen, "png-controls.png"); screen.recycle();
         assertEquals(compactBefore, activity.compactCards);
         getInstrumentation().runOnMainSync(files::close);
+    }
+
+    public void testWidelySpacedPreviewStaysWithinDisplayBudget() {
+        getInstrumentation().runOnMainSync(() -> {
+            TreeImageExport export = new TreeImageExport(activity);
+            try {
+                for (RectF bounds : new RectF[]{new RectF(0, 0, 110_000, 110_000),
+                        new RectF(0, 0, 400_000, 10_000)}) {
+                    Bitmap bitmap = export.previewForDisplay(bounds, 4f, 8_000_000L, 480, 320);
+                    try {
+                        assertTrue("Preview exceeded its display pixel budget",
+                            (long) bitmap.getWidth() * bitmap.getHeight() <= 1_000_000L);
+                        assertTrue(bitmap.getWidth() <= ExportLayout.MAX_BITMAP_SIDE);
+                        assertTrue(bitmap.getHeight() <= ExportLayout.MAX_BITMAP_SIDE);
+                        if (android.os.Build.VERSION.SDK_INT >= 29) {
+                            android.graphics.RenderNode node = new android.graphics.RenderNode("export-preview");
+                            Canvas hardware = node.beginRecording(480, 320);
+                            try {
+                                hardware.drawBitmap(bitmap, null, new RectF(0, 0, 480, 320), null);
+                            } finally {
+                                node.endRecording(); node.discardDisplayList();
+                            }
+                        }
+                    } finally { bitmap.recycle(); }
+                }
+            } finally { export.close(); }
+        });
     }
 
     public void testLargeTreePreviewRendering() {

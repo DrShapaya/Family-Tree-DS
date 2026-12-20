@@ -9,7 +9,6 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.test.InstrumentationTestCase;
 import android.view.View;
-import android.view.inspector.WindowInspector;
 import android.widget.TextView;
 import java.io.*;
 import java.lang.reflect.Field;
@@ -156,7 +155,7 @@ public final class InternetImportUiTest extends InstrumentationTestCase {
         long deadline=SystemClock.elapsedRealtime()+120_000;AtomicReference<View> result=new AtomicReference<>();AtomicReference<String> title=new AtomicReference<>();
         while(result.get()==null && SystemClock.elapsedRealtime()<deadline) {
             onMain(() -> {
-                for(View root:WindowInspector.getGlobalWindowViews()) {
+                for(View root:TestWindowRoots.views()) {
                     TextView label=root.findViewWithTag("appDialog.title");
                     if(label==null || !root.isShown()) continue;
                     String text=label.getText().toString();

@@ -123,9 +123,11 @@ final class TreeImageExport {
             / Math.max(1d, (double) bounds.width() * bounds.height()));
         float sideRatio = Math.min(8192f / Math.max(1f, bounds.width()),
             8192f / Math.max(1f, bounds.height()));
-        float ratio = Math.max(0.05f, Math.min(exportRatio, Math.min(budgetRatio, sideRatio)));
-        int width = Math.max(1, Math.round(bounds.width() * ratio));
-        int height = Math.max(1, Math.round(bounds.height() * ratio));
+        // A minimum scale overrides both limits on widely spaced trees and can
+        // produce a bitmap too large for Canvas.drawBitmap in the preview view.
+        float ratio = Math.min(exportRatio, Math.min(budgetRatio, sideRatio));
+        int width = Math.max(1, (int) Math.floor(bounds.width() * ratio));
+        int height = Math.max(1, (int) Math.floor(bounds.height() * ratio));
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         try {
             Canvas canvas = new Canvas(bitmap);

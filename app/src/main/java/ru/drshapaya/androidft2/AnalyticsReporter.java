@@ -9,7 +9,10 @@ import io.appmetrica.analytics.AppMetrica;
 import io.appmetrica.analytics.AppMetricaConfig;
 
 final class AnalyticsReporter {
-    private static boolean active;
+    private static volatile boolean active;
+    private static boolean initialized;
+    private static final String PRIVACY_PREFS = "androidft-privacy";
+    private static final String ANALYTICS_ALLOWED = "analyticsAllowed";
     private static long lastTreeSavedAt;
     private static int lastSavedPeopleCount = -1;
     private static int lastSavedLinkCount = -1;
@@ -18,6 +21,8 @@ final class AnalyticsReporter {
     }
 
     static void initialize(Application application) {
+        // Instrumentation failures and development sessions must not enter production reports.
+        if (BuildConfig.DEBUG || application == null || !allowed(application)) return;
         String apiKey = BuildConfig.APPMETRICA_API_KEY == null
             ? ""
             : BuildConfig.APPMETRICA_API_KEY.trim();
@@ -26,13 +31,33 @@ final class AnalyticsReporter {
             return;
         }
         try {
-            AppMetricaConfig config = AppMetricaConfig.newConfigBuilder(apiKey).build();
-            AppMetrica.activate(application, config);
-            AppMetrica.enableActivityAutoTracking(application);
+            if (!initialized) {
+                AppMetricaConfig config = AppMetricaConfig.newConfigBuilder(apiKey)
+                    .withLocationTracking(false).build();
+                AppMetrica.activate(application, config);
+                AppMetrica.enableActivityAutoTracking(application);
+                initialized = true;
+            }
+            AppMetrica.setDataSendingEnabled(true);
             active = true;
             event("app_start", "build_type", BuildConfig.DEBUG ? "debug" : "release");
         } catch (RuntimeException error) {
             DiagnosticsLogger.handled(application, "analytics.init", error);
+        }
+    }
+
+    static boolean allowed(android.content.Context context) {
+        return context.getSharedPreferences(PRIVACY_PREFS, android.content.Context.MODE_PRIVATE)
+            .getBoolean(ANALYTICS_ALLOWED, false);
+    }
+
+    static void setAllowed(Application application, boolean enabled) {
+        application.getSharedPreferences(PRIVACY_PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean(ANALYTICS_ALLOWED, enabled).apply();
+        if (enabled) initialize(application);
+        else {
+            active = false;
+            if (initialized) AppMetrica.setDataSendingEnabled(false);
         }
     }
 

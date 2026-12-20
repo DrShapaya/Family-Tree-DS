@@ -9,11 +9,16 @@ import java.util.Set;
 
 /**
  * Three-way merge for tree JSON. Independent edits to different people,
- * links, positions or fields survive. A local edit wins only when both sides
- * changed the exact same value since the last common snapshot.
+ * links, positions or fields survive. Ambiguous changes stop publication.
  */
 final class OnlineTreeMerge {
     private static final Object MISSING = new Object();
+
+    static final class Conflict extends Exception {
+        Conflict() {
+            super("Изменения не отправлены: обнаружен конфликт общего дерева. Сохраните локальную копию.");
+        }
+    }
 
     private OnlineTreeMerge() {
     }
@@ -26,24 +31,72 @@ final class OnlineTreeMerge {
         return value instanceof JSONObject ? (JSONObject) value : new JSONObject();
     }
 
+    static void validateNewRelationships(JSONObject previous, JSONObject next) throws Conflict {
+        Set<String> oldInvalid = invalidRelationships(previous);
+        Set<String> newInvalid = invalidRelationships(next);
+        newInvalid.removeAll(oldInvalid);
+        if (!newInvalid.isEmpty()) throw new Conflict();
+    }
+
+    private static Set<String> invalidRelationships(JSONObject document) {
+        Set<String> invalid = new LinkedHashSet<>();
+        JSONObject people = document.optJSONObject("people");
+        JSONArray links = document.optJSONArray("links");
+        if (people == null || links == null) return invalid;
+        java.util.Map<String, Set<String>> children = new java.util.HashMap<>();
+        for (int i = 0; i < links.length(); i++) {
+            JSONObject link = links.optJSONObject(i);
+            if (link == null) continue;
+            String from = link.optString("from"), to = link.optString("to");
+            if ("parent".equals(link.optString("type"))) {
+                children.computeIfAbsent(from, key -> new LinkedHashSet<>()).add(to);
+            }
+        }
+        for (int i = 0; i < links.length(); i++) {
+            JSONObject link = links.optJSONObject(i);
+            if (link == null) continue;
+            String from = link.optString("from"), to = link.optString("to");
+            String type = link.optString("type");
+            if (from.equals(to) || !people.has(from) || !people.has(to)
+                || ("parent".equals(type) && reaches(children, to, from))) {
+                invalid.add(type + ":" + from + ":" + to);
+            }
+        }
+        return invalid;
+    }
+
+    private static boolean reaches(java.util.Map<String, Set<String>> children, String start, String target) {
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        Set<String> visited = new LinkedHashSet<>();
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            String person = queue.removeFirst();
+            if (person.equals(target)) return true;
+            if (visited.add(person)) queue.addAll(children.getOrDefault(person, java.util.Collections.emptySet()));
+        }
+        return false;
+    }
+
     private static Object mergeValue(Object base, Object local, Object remote) throws Exception {
         if (same(local, base)) return copy(remote);
         if (same(remote, base)) return copy(local);
         if (same(local, remote)) return copy(local);
 
-        if (local instanceof JSONObject && remote instanceof JSONObject) {
+        if (local instanceof JSONObject && remote instanceof JSONObject
+            && (base instanceof JSONObject || base == MISSING)) {
             return mergeObject(
                 base instanceof JSONObject ? (JSONObject) base : new JSONObject(),
                 (JSONObject) local,
                 (JSONObject) remote);
         }
-        if (local instanceof JSONArray && remote instanceof JSONArray) {
+        if (local instanceof JSONArray && remote instanceof JSONArray
+            && (base instanceof JSONArray || base == MISSING)) {
             JSONArray baseArray = base instanceof JSONArray ? (JSONArray) base : new JSONArray();
             if (isIdArray(baseArray, (JSONArray) local, (JSONArray) remote)) {
                 return mergeIdArray(baseArray, (JSONArray) local, (JSONArray) remote);
             }
         }
-        return copy(local);
+        throw new Conflict();
     }
 
     private static JSONObject mergeObject(
@@ -131,7 +184,25 @@ final class OnlineTreeMerge {
         if (first == JSONObject.NULL || second == JSONObject.NULL) {
             return first == JSONObject.NULL && second == JSONObject.NULL;
         }
-        return first.toString().equals(second.toString());
+        if (first instanceof JSONObject && second instanceof JSONObject) {
+            JSONObject a = (JSONObject) first, b = (JSONObject) second;
+            if (a.length() != b.length()) return false;
+            Iterator<String> keys = a.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (!b.has(key) || !same(a.opt(key), b.opt(key))) return false;
+            }
+            return true;
+        }
+        if (first instanceof JSONArray && second instanceof JSONArray) {
+            JSONArray a = (JSONArray) first, b = (JSONArray) second;
+            if (a.length() != b.length()) return false;
+            for (int i = 0; i < a.length(); i++) {
+                if (!same(a.opt(i), b.opt(i))) return false;
+            }
+            return true;
+        }
+        return first.equals(second);
     }
 
     private static Object copy(Object value) throws Exception {

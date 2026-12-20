@@ -114,8 +114,11 @@ public final class FamilyRouteModeTest extends InstrumentationTestCase {
                             for (String id : new String[]{"father", "mother", "sister"}) {
                                 paths.put(id, pathShape(branch(view, before, id)));
                             }
+                            String originalBranch = pathShape(branch(view, before, "child"));
+                            invoke(view, "startCardDrag", new Class<?>[]{Person.class}, brother);
                             for (float y : new float[]{600f, 400f, 80f, 880f}) {
-                                brother.y = y;
+                                invoke(view, "moveDraggedCards", new Class<?>[]{float.class, float.class}, 0f, y - 880f);
+                                assertEquals(y, brother.y, 0f);
                                 FamilyLineRouter.FamilyRoute after = plan(view, state);
                                 assertEquals(before.unionX, after.unionX, 0f);
                                 assertEquals(before.unionY, after.unionY, 0f);
@@ -126,7 +129,9 @@ public final class FamilyRouteModeTest extends InstrumentationTestCase {
                                 }
                                 Path moved = branch(view, after, "child");
                                 assertFalse(moved.isEmpty());
+                                assertEquals(y == 880f, originalBranch.equals(pathShape(moved)));
                             }
+                            invoke(view, "finishCardDrag", new Class<?>[]{boolean.class}, false);
                         }
                     }
                 }

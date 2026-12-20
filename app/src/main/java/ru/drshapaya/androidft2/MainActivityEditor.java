@@ -39,6 +39,7 @@ final class MainActivityEditor {
     private TextView currentMemoryTab;
     private TextView currentMemoryPanelTitle;
     private TextView currentBornCaption;
+    private TextView currentSaveStatus;
     private View currentDiedBlock;
     private View currentDiedToggle;
     private EditText currentMemoryTitleInput;
@@ -179,13 +180,21 @@ final class MainActivityEditor {
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setPadding(dp(4), dp(10), 0, 0);
-        TextView saveState = editorText("✓  Сохраняется автоматически", 11, Color.rgb(44, 118, 109), true);
+        TextView saveState = editorText(activity.localSaveStatus(), 12, Color.rgb(44, 118, 109), true);
+        currentSaveStatus = saveState;
+        int actionHeight = Math.max(dp(48), Math.round(48 * activity.getResources().getDisplayMetrics().density));
+        saveState.setMinHeight(actionHeight);
+        saveState.setGravity(Gravity.CENTER_VERTICAL);
+        saveState.setTag("person.saveStatus");
+        saveState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        saveState.setOnClickListener(v -> activity.retryLocalSave());
+        refreshSaveStatus();
         footer.addView(saveState, new LinearLayout.LayoutParams(0, -2, 1));
         Button done = actionButton("Готово", v -> dialog.dismiss());
         done.setTextColor(Color.WHITE);
         done.setTextSize(14);
         done.setBackground(tealGradientBg(dp(10)));
-        done.setMinHeight(dp(48));
+        done.setMinHeight(actionHeight);
         footer.addView(done, new LinearLayout.LayoutParams(dp(100), -2));
         shell.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
@@ -700,6 +709,7 @@ final class MainActivityEditor {
             }
             if (currentPersonDialog == dialog) {
                 currentPersonDialog = null;
+                currentSaveStatus = null;
                 currentMemoryPersonId = "";
                 currentMemoryListHost = null;
                 currentMemoryTab = null;
@@ -1070,9 +1080,10 @@ final class MainActivityEditor {
     private void updateGenderChip(TextView chip, Person person) {
         if (currentBornCaption != null) currentBornCaption.setText(bornCaption(person));
         if (chip == null) return;
-        chip.setText(genderChipLabel(person));
-        chip.setContentDescription(activity.tr(
-            "Пол: " + genderChipLabel(person) + ". Нажмите, чтобы изменить"));
+        String label = genderChipLabel(person);
+        chip.setText(label);
+        chip.setContentDescription(String.format(
+            activity.tr("Пол: %s. Нажмите, чтобы изменить"), activity.tr(label)));
     }
 
     private void chooseGender(Person person, TextView chip) {
@@ -1204,7 +1215,7 @@ final class MainActivityEditor {
             R.drawable.ic_field_person,
             "Изменить пол?",
             manual
-                ? "Будет установлен " + target + " пол. Это уточнит названия родственных связей."
+                ? String.format(activity.tr("Будет установлен %s пол. Это уточнит названия родственных связей."), activity.tr(target))
                 : "Пол будет автоматически определяться по имени и отчеству.",
             "Изменить",
             false,
@@ -2283,6 +2294,19 @@ final class MainActivityEditor {
     private void recordUndo(String label, String detail) { activity.recordUndo(label, detail); }
     private void recordUndo(String label) { activity.recordUndo(label); }
     private void saveOnly() { activity.saveOnly(); }
+
+    void refreshSaveStatus() {
+        if (currentSaveStatus == null) return;
+        String status = activity.localSaveStatus();
+        if (!android.text.TextUtils.equals(currentSaveStatus.getText(), activity.tr(status))) {
+            currentSaveStatus.setText(status);
+        }
+        boolean retry = activity.localSaveFailed();
+        currentSaveStatus.setClickable(retry);
+        currentSaveStatus.setFocusable(retry);
+    }
+
+    boolean hasSaveStatus() { return currentSaveStatus != null; }
     private void saveToast() { activity.saveToast(); }
     private void saveToast(String message) { activity.saveToast(message); }
     private void bindState() { activity.bindState(); }
