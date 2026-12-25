@@ -23,6 +23,12 @@ public final class TreeShareProvider extends ContentProvider {
             .build();
     }
 
+    /** Same verified ZIP container and filename; only its advertised transfer type differs. */
+    static Uri zipUriFor(String filename) {
+        return new Uri.Builder().scheme("content").authority(AUTHORITY)
+            .appendPath("zip-transport").appendPath(filename).build();
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -32,6 +38,9 @@ public final class TreeShareProvider extends ContentProvider {
     public String getType(Uri uri) {
         String name = uri == null ? "" : uri.getLastPathSegment();
         if (name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".ftree")) {
+            if (uri.getPathSegments().size() == 2 && "zip-transport".equals(uri.getPathSegments().get(0))) {
+                return "application/zip";
+            }
             return TreePackageIO.MIME_TYPE;
         }
         String extension = MimeTypeMap.getFileExtensionFromUrl(name == null ? "" : name);

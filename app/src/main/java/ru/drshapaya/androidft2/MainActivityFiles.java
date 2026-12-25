@@ -163,9 +163,13 @@ final class MainActivityFiles {
     }
 
     private void openExportDestination(int requestCode, String type, String filename, boolean share) {
+        openExportDestination(requestCode, type, filename, share, false);
+    }
+
+    private void openExportDestination(int requestCode, String type, String filename, boolean share, boolean zipTransport) {
         if (share) {
             String unique = filename.replace("family-tree-", "family-tree-" + Long.toHexString(System.nanoTime()) + "-");
-            dispatchExport(requestCode, TreeShareProvider.uriFor(unique));
+            dispatchExport(requestCode, zipTransport ? TreeShareProvider.zipUriFor(unique) : TreeShareProvider.uriFor(unique));
             return;
         }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -176,6 +180,10 @@ final class MainActivityFiles {
     }
 
     private void prepareTreeExport(TreeState snapshot, String filename, boolean share) {
+        prepareTreeExport(snapshot, filename, share, false);
+    }
+
+    private void prepareTreeExport(TreeState snapshot, String filename, boolean share, boolean zipTransport) {
         if (preparingTreeExport || pendingVerifiedTree != null) {
             activity.toast("Дождитесь окончания подготовки файла");
             return;
@@ -191,7 +199,7 @@ final class MainActivityFiles {
                     pendingVerifiedTree = archive;
                     pendingVerifiedTreeState = snapshot;
                     try {
-                        openExportDestination(MainActivity.REQ_EXPORT_FTREE, TreePackageIO.MIME_TYPE, filename, share);
+                        openExportDestination(MainActivity.REQ_EXPORT_FTREE, TreePackageIO.MIME_TYPE, filename, share, zipTransport);
                     } catch (RuntimeException error) {
                         pendingVerifiedTree = null;
                         pendingVerifiedTreeState = null;
@@ -255,6 +263,14 @@ final class MainActivityFiles {
                     TreePackageIO.MIME_TYPE,
                     "family-tree-" + dateStamp() + ".ftree");
             }));
+        if (share) {
+            shell.addView(exportOption("Совместимая отправка .ftree",
+                "Тот же файл с фото и вложениями. Выберите, если нужного приложения нет в списке.",
+                () -> {
+                    dialog.dismiss();
+                    shareCompatibleTreePackage();
+                }));
+        }
         shell.addView(exportOption("Family Tree DS (.ftree) — без медиа",
             "Карточки, связи и текстовые записи. Фотографии и вложения исключены.",
             () -> {
@@ -2161,6 +2177,10 @@ final class MainActivityFiles {
 
     void shareTreePackage() {
         prepareTreeExport(TreeStateCopier.copy(activity.state), "family-tree-" + dateStamp() + ".ftree", true);
+    }
+
+    void shareCompatibleTreePackage() {
+        prepareTreeExport(TreeStateCopier.copy(activity.state), "family-tree-" + dateStamp() + ".ftree", true, true);
     }
 
     void saveOnlineBackupCopy(TreeState snapshot) {

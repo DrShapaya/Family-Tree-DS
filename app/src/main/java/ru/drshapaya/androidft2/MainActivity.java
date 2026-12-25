@@ -1948,6 +1948,8 @@ public final class MainActivity extends Activity {
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(0, dp(8), 0, 0);
         panel.addView(rows, new LinearLayout.LayoutParams(-1, -2));
+        rows.addView(menuRow(R.drawable.ic_menu_export, "Совместимая отправка .ftree",
+            "Если приложение не принимает файл дерева", run.apply(filesModule::shareCompatibleTreePackage)));
         rows.addView(menuRow(R.drawable.ic_menu_save, "Сохранить на телефон", "Сохраняет файл дерева в выбранную папку на телефоне: .ftree, GEDCOM, HTML, PDF и другие форматы.", run.apply(() -> filesModule.showSaveMenu())));
         rows.addView(menuRow(
             R.drawable.ic_editor_archive,
