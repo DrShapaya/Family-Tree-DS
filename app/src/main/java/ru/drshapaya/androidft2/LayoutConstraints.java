@@ -10,6 +10,10 @@ final class LayoutConstraints {
     private static final float EPSILON = 0.5f;
 
     ValidationResult validate(FamilyLayoutGraph graph, LayoutSnapshot snapshot) {
+        return validate(graph, snapshot, 0f, 0f);
+    }
+
+    ValidationResult validate(FamilyLayoutGraph graph, LayoutSnapshot snapshot, float gridOriginX, float gridOriginY) {
         List<Violation> violations = new ArrayList<>();
         if (graph == null || snapshot == null) {
             violations.add(new Violation("missing-input", "", "", "Нет графа или координат"));
@@ -43,7 +47,9 @@ final class LayoutConstraints {
                     "",
                     "Карточка выходит за правую или нижнюю границу"));
             }
-            if (!onGrid(position.x) || !onGrid(position.y)) {
+            // An imported anchor may sit between global grid points. The fresh geometry
+            // still has exact grid spacing relative to that anchor.
+            if (!onGrid(position.x - gridOriginX) || !onGrid(position.y - gridOriginY)) {
                 violations.add(new Violation("off-grid", id, "", "Координата не привязана к сетке"));
             }
         }

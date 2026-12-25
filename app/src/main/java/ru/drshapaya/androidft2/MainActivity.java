@@ -2229,10 +2229,10 @@ public final class MainActivity extends Activity {
     }
 
     private void startManualArrange() {
-        startManualArrange(false);
+        startManualArrange(false, state == null ? null : state.selectedId);
     }
 
-    private void startManualArrange(boolean automatic) {
+    private void startManualArrange(boolean automatic, String existingAnchor) {
         if (!requireEditingEnabled()) return;
         if (arrangeInProgress) {
             toast("Упорядочивание уже выполняется");
@@ -2297,7 +2297,7 @@ public final class MainActivity extends Activity {
             final Throwable[] failure = {null};
             TreeLayoutEngine.ArrangeResult result = null;
             try {
-                result = TreeLayoutEngine.arrangeFresh(working, new TreeLayoutEngine.RebuildProgress() {
+                result = TreeLayoutEngine.arrangeInPlace(working, existingAnchor, new TreeLayoutEngine.RebuildProgress() {
                     @Override public boolean isCancelled() {
                         return cancelled.get();
                     }
@@ -3483,6 +3483,7 @@ public final class MainActivity extends Activity {
         recordUndo("Добавлена пустая карточка");
         hideKeyboard();
         boolean firstCard = state.people.isEmpty();
+        String previousSelection = state.selectedId;
         PointF center = firstCard
             ? new PointF(
                 (workspaceWidth - TreeLayoutEngine.CARD_W) / 2f,
@@ -3491,7 +3492,7 @@ public final class MainActivity extends Activity {
         float[] spot = findOpenSpot(center.x, center.y);
         Person person = state.addPerson(tr("Пустая карточка"), spot[0], spot[1]);
         state.selectedId = person.id;
-        arrangeAfterPersonAddedIfEnabled();
+        arrangeAfterPersonAddedIfEnabled(firstCard ? person.id : previousSelection);
         AnalyticsReporter.personAdded("loose", 1, firstCard, state);
         saveToast("Карточка добавлена");
         bindState();
@@ -3760,7 +3761,7 @@ public final class MainActivity extends Activity {
             : "Добавлен: " + (state.people.get(newId) == null ? "новый человек" : state.people.get(newId).name);
         recordAction(label, current.name.isEmpty() ? "Без имени" : current.name);
         state.selectedId = newId;
-        arrangeAfterPersonAddedIfEnabled();
+        arrangeAfterPersonAddedIfEnabled(current.id);
         AnalyticsReporter.personAdded(command, newIds.size(), false, state);
         saveToast(newIds.size() > 1 ? "Карточки добавлены: " + newIds.size() : "Родственник добавлен");
         bindState();
@@ -3850,7 +3851,7 @@ public final class MainActivity extends Activity {
         }
         state.selectedId = created.id;
         recordAction("Добавлен: " + created.name, current.name.isEmpty() ? "Без имени" : current.name);
-        arrangeAfterPersonAddedIfEnabled();
+        arrangeAfterPersonAddedIfEnabled(current.id);
         saveToast("Родственник добавлен");
         bindState();
     }
@@ -3910,14 +3911,14 @@ public final class MainActivity extends Activity {
             }
             copy.memories.add(next);
         }
-        arrangeAfterPersonAddedIfEnabled();
+        arrangeAfterPersonAddedIfEnabled(current.id);
         saveToast("Карточка дублирована");
         bindState();
     }
 
-    private void arrangeAfterPersonAddedIfEnabled() {
+    private void arrangeAfterPersonAddedIfEnabled(String existingAnchor) {
         if (state == null || !state.autoArrangeOnAdd || state.people.isEmpty()) return;
-        startManualArrange(true);
+        startManualArrange(true, existingAnchor);
     }
 
     void applyAutoArrangePreference(TreeState target) {

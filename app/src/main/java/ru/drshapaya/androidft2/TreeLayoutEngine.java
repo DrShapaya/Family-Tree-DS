@@ -429,6 +429,22 @@ final class TreeLayoutEngine {
     }
 
     static ArrangeResult arrangeFresh(TreeState state, RebuildProgress progress) {
+        return arrange(state, null, progress);
+    }
+
+    /** Interactive full arrange: solve the shape afresh, but not its position on the canvas. */
+    static ArrangeResult arrangeInPlace(TreeState state, String existingAnchor, RebuildProgress progress) {
+        Person anchor = state == null ? null : state.people.get(existingAnchor);
+        if (state != null && !isValidPosition(anchor)) anchor = state.people.get(state.rootId);
+        if (state != null && !isValidPosition(anchor)) {
+            for (Person candidate : state.people.values()) {
+                if (isValidPosition(candidate)) { anchor = candidate; break; }
+            }
+        }
+        return arrange(state, isValidPosition(anchor) ? anchor.id : null, progress);
+    }
+
+    private static ArrangeResult arrange(TreeState state, String worldAnchor, RebuildProgress progress) {
         if (state == null || state.people.isEmpty()) return new ArrangeResult(ArrangeStatus.INVALID, null);
         ArrangeResult cancelled = new ArrangeResult(ArrangeStatus.CANCELLED, null);
         int totalPeople = state.people.size();
@@ -472,22 +488,42 @@ final class TreeLayoutEngine {
                 || !buildFreshGeometry(state, progress, totalPeople)) return cancelled;
 
             FamilyLayoutGraph graph = FamilyLayoutGraph.from(state);
+            float dx = 0f, dy = 0f;
+            if (worldAnchor != null) {
+                Person rebuilt = state.people.get(worldAnchor);
+                LayoutSnapshot.Position old = before.positionOf(worldAnchor);
+                LayoutSnapshot.Bounds bounds = LayoutSnapshot.capture(state).bounds();
+                // Relative order and distances are unchanged. Only at the finite storage limits
+                // may the requested translation be shortened so no card becomes unreachable.
+                dx = Math.max(-MAX_SURFACE_SIZE - bounds.left,
+                    Math.min(MAX_SURFACE_SIZE - bounds.right, old.x - rebuilt.x));
+                dy = Math.max(-MAX_SURFACE_SIZE - bounds.top,
+                    Math.min(MAX_SURFACE_SIZE - bounds.bottom, old.y - rebuilt.y));
+                for (Person person : state.people.values()) { person.x += dx; person.y += dy; }
+                // Keep workspace extents (including empty space the user previously explored).
+                state.workspaceLeft = before.workspaceLeft;
+                state.workspaceTop = before.workspaceTop;
+                state.workspaceWidth = previousWidth;
+                state.workspaceHeight = previousHeight;
+            }
             if (!pins.isEmpty()) {
                 if (!reportLayoutProgress(progress, totalPeople, .98f, "Учитываем закрепления")) return cancelled;
                 LayoutSnapshot ordered = LayoutSnapshot.capture(state);
                 LayoutConstraints.Violation conflict = PinnedTreePlacement.fit(state, graph, pins);
                 if (conflict != null) return new ArrangeResult(ArrangeStatus.PIN_CONFLICT, conflict);
                 for (String id : pins.keySet()) state.people.get(id).pinned = true;
-                placeDisconnectedCardsBelowTree(state);
-                expandWorkspaceStartToFit(state);
+                // Interactive geometry, including loose cards, is already in world space;
+                // fit() keeps unpinned components clear of all pinned components.
+                if (worldAnchor == null) placeDisconnectedCardsBelowTree(state);
                 if (!SiblingContourPacking.keepsDistinctOriginsTogether(graph, ordered, LayoutSnapshot.capture(state))) {
                     return new ArrangeResult(ArrangeStatus.PIN_CONFLICT, null);
                 }
             }
+            if (worldAnchor != null || !pins.isEmpty()) expandWorkspaceStartToFit(state);
             expandWorkspaceToFit(state);
             if (!reportLayoutProgress(progress, totalPeople, .99f, "Проверяем пересечения")) return cancelled;
             for (LayoutConstraints.Violation violation : new LayoutConstraints().validate(
-                graph, LayoutSnapshot.capture(state)).violations) {
+                graph, LayoutSnapshot.capture(state), dx, dy).violations) {
                 // Older files may contain off-grid pins. A component translated
                 // to one keeps its original spacing and the exact stored pin.
                 if (!pins.isEmpty() && "off-grid".equals(violation.code)) continue;
